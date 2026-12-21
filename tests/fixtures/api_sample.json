@@ -1,0 +1,30 @@
+[
+ {"kind": "Listing", "data": {"children": [{"kind": "t3", "data": {
+   "name": "t3_abc123", "id": "abc123", "title": "Gallery & stuff", "author": "op_user", "subreddit": "testsub",
+   "created_utc": 1764583200.0, "edited": false, "score": 42, "upvote_ratio": 0.93, "num_comments": 6,
+   "total_awards_received": 1, "link_flair_text": "Discussion", "permalink": "/r/testsub/comments/abc123/gallery_stuff/",
+   "url": "https://www.reddit.com/gallery/abc123", "domain": "reddit.com", "is_self": false, "is_gallery": true,
+   "over_18": false, "spoiler": false,
+   "selftext_html": "<div class=\"md\"><p>Caption with <a href=\"https://example.com/x\">a link</a></p></div>",
+   "gallery_data": {"items": [{"media_id": "m2"}, {"media_id": "m1"}]},
+   "media_metadata": {
+     "m1": {"e": "Image", "s": {"u": "https://preview.redd.it/m1.jpg?width=1080&format=pjpg"}},
+     "m2": {"e": "Image", "s": {"u": "https://preview.redd.it/m2.png?width=800"}}
+   }}}]}},
+ {"kind": "Listing", "data": {"children": [
+   {"kind": "t1", "data": {"name": "t1_c1", "id": "c1", "parent_id": "t3_abc123", "author": "alice", "created_utc": 1764586800,
+     "edited": false, "score": 10, "depth": 0, "permalink": "/r/testsub/comments/abc123/gallery_stuff/c1/", "stickied": false,
+     "body_html": "<div class=\"md\"><p>Nice <a href=\"https://i.redd.it/reply.gif\">gif</a></p></div>",
+     "replies": {"kind": "Listing", "data": {"children": [
+       {"kind": "t1", "data": {"name": "t1_c2", "id": "c2", "parent_id": "t1_c1", "author": "op_user", "is_submitter": true,
+         "created_utc": 1764590400, "edited": 1764594000.0, "score": 5, "depth": 1,
+         "body_html": "<div class=\"md\"><p>Thanks</p></div>",
+         "replies": {"kind": "Listing", "data": {"children": [
+           {"kind": "more", "data": {"id": "_", "parent_id": "t1_c2", "count": 0, "children": []}}]}}}}]}}}},
+   {"kind": "t1", "data": {"name": "t1_c4", "id": "c4", "parent_id": "t3_abc123", "author": "bob", "created_utc": 1764597600,
+     "edited": false, "score": 3, "depth": 0, "body_html": "<div class=\"md\"><p>Second</p></div>", "replies": ""}},
+   {"kind": "t1", "data": {"name": "t1_c3", "id": "c3", "parent_id": "t3_abc123", "author": "[deleted]", "created_utc": 1764601200,
+     "edited": false, "score": 1, "depth": 0, "body_html": "<div class=\"md\"><p>[removed]</p></div>", "replies": ""}},
+   {"kind": "more", "data": {"id": "c5", "parent_id": "t3_abc123", "count": 2, "children": ["c5", "c6"]}}
+ ]}}
+]

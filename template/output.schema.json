@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local/reddit-extract/output.schema.json",
+  "title": "Reddit post extraction",
+  "description": "Template every reddit-extract run must follow. All keys are always present; values that the page does not carry are null (or an empty list). Bump schema_version when this file changes.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "source", "post", "comments", "stats", "warnings"],
+  "properties": {
+    "schema_version": { "const": "1.1" },
+
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url", "final_url", "fetched_at", "fetch_method", "page_format"],
+      "properties": {
+        "url": { "type": "string", "description": "URL given on the command line" },
+        "final_url": { "type": ["string", "null"], "description": "URL after redirects (null when read from a local file)" },
+        "fetched_at": { "type": "string", "format": "date-time" },
+        "fetch_method": { "enum": ["api", "http", "local_file"], "description": "api = Reddit Data API; http = page download; local_file = --html or --json" },
+        "page_format": { "enum": ["reddit_api", "shreddit", "old_reddit"], "description": "reddit_api = API JSON; shreddit = www.reddit.com HTML; old_reddit = old.reddit.com HTML" }
+      }
+    },
+
+    "post": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id", "title", "author", "subreddit", "created_utc", "edited", "edited_utc",
+        "score", "upvote_ratio", "num_comments", "awards", "flair", "permalink", "link_url", "domain",
+        "post_type", "is_nsfw", "is_spoiler", "body_text", "links", "images", "videos"
+      ],
+      "properties": {
+        "id": { "type": "string", "description": "Reddit fullname, e.g. t3_abc123" },
+        "title": { "type": "string" },
+        "author": { "type": ["string", "null"] },
+        "subreddit": { "type": ["string", "null"], "description": "Without the r/ prefix" },
+        "created_utc": { "type": ["string", "null"], "format": "date-time" },
+        "edited": { "type": ["boolean", "null"] },
+        "edited_utc": { "type": ["string", "null"], "format": "date-time" },
+        "score": { "type": ["integer", "null"] },
+        "upvote_ratio": { "type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "API only; null from HTML pages" },
+        "num_comments": { "type": ["integer", "null"], "description": "Count Reddit reports, not the number extracted" },
+        "awards": { "type": ["integer", "null"] },
+        "flair": { "type": ["string", "null"] },
+        "permalink": { "type": ["string", "null"] },
+        "link_url": { "type": ["string", "null"], "description": "Where the post points (external link, image or video); null for text posts" },
+        "domain": { "type": ["string", "null"] },
+        "post_type": { "type": ["string", "null"], "description": "text, link, image, gallery, video, ... as Reddit labels it" },
+        "is_nsfw": { "type": ["boolean", "null"] },
+        "is_spoiler": { "type": ["boolean", "null"] },
+        "body_text": { "type": "string", "description": "Plain text, no formatting; empty for posts without a body" },
+        "links": { "$ref": "#/$defs/links" },
+        "images": { "$ref": "#/$defs/images" },
+        "videos": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+
+    "comments": {
+      "type": "array",
+      "description": "Flat list in page order; rebuild the tree with parent_id",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id", "parent_id", "depth", "author", "is_submitter", "created_utc", "edited",
+          "edited_utc", "score", "awards", "permalink", "is_deleted", "is_stickied",
+          "body_text", "links", "images"
+        ],
+        "properties": {
+          "id": { "type": "string", "description": "Reddit fullname, e.g. t1_xyz" },
+          "parent_id": { "type": "string", "description": "t3_... for top-level comments, t1_... for replies" },
+          "depth": { "type": "integer", "minimum": 0 },
+          "author": { "type": ["string", "null"] },
+          "is_submitter": { "type": "boolean", "description": "Comment author is the post author" },
+          "created_utc": { "type": ["string", "null"], "format": "date-time" },
+          "edited": { "type": ["boolean", "null"] },
+          "edited_utc": { "type": ["string", "null"], "format": "date-time" },
+          "score": { "type": ["integer", "null"] },
+          "awards": { "type": ["integer", "null"] },
+          "permalink": { "type": ["string", "null"] },
+          "is_deleted": { "type": "boolean" },
+          "is_stickied": { "type": ["boolean", "null"] },
+          "body_text": { "type": "string" },
+          "links": { "$ref": "#/$defs/links" },
+          "images": { "$ref": "#/$defs/images" }
+        }
+      }
+    },
+
+    "stats": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["comments_extracted", "comments_reported", "unexpanded_comment_threads", "images_found", "images_downloaded"],
+      "properties": {
+        "comments_extracted": { "type": "integer" },
+        "comments_reported": { "type": ["integer", "null"] },
+        "unexpanded_comment_threads": { "type": "integer", "description": "'load more comments' placeholders left on the page" },
+        "images_found": { "type": "integer" },
+        "images_downloaded": { "type": "integer" }
+      }
+    },
+
+    "warnings": { "type": "array", "items": { "type": "string" } }
+  },
+
+  "$defs": {
+    "links": {
+      "type": "array",
+      "description": "Every hyperlink found in the text, absolute URLs, de-duplicated",
+      "items": { "type": "string" }
+    },
+    "images": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["url", "origin", "local_path", "download_status", "error"],
+        "properties": {
+          "url": { "type": "string" },
+          "origin": { "enum": ["post_media", "gallery", "body", "comment"] },
+          "local_path": { "type": ["string", "null"], "description": "Relative to the JSON file's folder" },
+          "download_status": { "enum": ["downloaded", "failed", "skipped"] },
+          "error": { "type": ["string", "null"] }
+        }
+      }
+    }
+  }
+}

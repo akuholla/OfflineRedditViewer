@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "reddit-library",
+      "runtimeExecutable": "./target/release/reddit-extract",
+      "runtimeArgs": ["--serve", "--output-dir", "output", "--port", "7878"],
+      "port": 7878
+    }
+  ]
+}

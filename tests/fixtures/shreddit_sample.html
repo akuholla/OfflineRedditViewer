@@ -1,0 +1,23 @@
+<!DOCTYPE html><html><body>
+<shreddit-post id="t3_abc123" author="op_user" created-timestamp="2026-12-01T10:00:00.000000+0000"
+  post-title="Sample &amp; title" permalink="/r/testsub/comments/abc123/sample_title/" content-href="https://i.redd.it/xyz.jpeg"
+  comment-count="3" score="42" post-type="image" subreddit-prefixed-name="r/testsub" domain="i.redd.it">
+  <shreddit-post-flair slot="post-flair"><span>Discussion</span></shreddit-post-flair>
+  <div slot="text-body"><div class="md"><p>Body with <strong>bold</strong> and a <a href="https://example.com/x">link</a>.</p><ul><li>one</li><li>two</li></ul></div></div>
+  <div slot="post-media-container"><img src="https://preview.redd.it/xyz.jpeg?width=640"></div>
+</shreddit-post>
+<shreddit-comment-tree>
+  <shreddit-comment author="alice" thingid="t1_c1" depth="0" score="10" permalink="/r/testsub/comments/abc123/comment/c1/">
+    <div slot="commentMeta"><faceplate-timeago ts="2026-12-01T11:00:00.000000+0000"><time datetime="2026-12-01T11:00:00.000Z">1h</time></faceplate-timeago></div>
+    <div slot="comment"><p>Top comment with image <a href="https://preview.redd.it/img2.png?width=100">pic</a></p></div>
+    <shreddit-comment author="op_user" thingid="t1_c2" parentid="t1_c1" depth="1" score="5">
+      <div slot="commentMeta"><faceplate-timeago ts="2026-12-01T12:00:00.000000+0000"></faceplate-timeago><span>edited <faceplate-timeago ts="2026-12-01T13:00:00.000000+0000"></faceplate-timeago></span></div>
+      <div slot="comment"><p>Reply from OP</p></div>
+    </shreddit-comment>
+  </shreddit-comment>
+  <shreddit-comment author="[deleted]" thingid="t1_c3" depth="0" is-author-deleted="">
+    <div slot="comment"><p>[deleted]</p></div>
+  </shreddit-comment>
+  <faceplate-partial src="/svc/shreddit/more-comments/testsub/t3_abc123"></faceplate-partial>
+</shreddit-comment-tree>
+</body></html>

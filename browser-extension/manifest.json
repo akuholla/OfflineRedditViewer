@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "Reddit Capture for reddit-extract",
+  "version": "0.2.0",
+  "description": "One click saves the Reddit post you are viewing (post, all comments) as JSON for the reddit-extract CLI.",
+  "action": {
+    "default_title": "Capture this Reddit post",
+    "default_icon": {
+      "16": "icon16.png",
+      "48": "icon48.png"
+    }
+  },
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "downloads",
+    "notifications"
+  ],
+  "host_permissions": [
+    "https://www.reddit.com/*",
+    "https://old.reddit.com/*",
+    "https://new.reddit.com/*",
+    "https://reddit.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "icons": {
+    "16": "icon16.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  }
+}

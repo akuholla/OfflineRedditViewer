@@ -1,0 +1,836 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Reddit Library</title>
+<style>
+/* Apple HIG: system font, semantic colours that follow light/dark mode,
+   translucent sidebar, thin dividers, persistent selection, no light weights. */
+:root {
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --accent: #007aff;
+  --accent-text: #ffffff;
+  --label: rgba(0, 0, 0, 0.85);
+  --label-2: rgba(0, 0, 0, 0.55);
+  --label-3: rgba(0, 0, 0, 0.32);
+  --separator: rgba(0, 0, 0, 0.1);
+  --fill: rgba(0, 0, 0, 0.05);
+  --fill-2: rgba(0, 0, 0, 0.08);
+  --content-bg: #ffffff;
+  --list-bg: #ffffff;
+  --sidebar-bg: rgba(236, 236, 238, 0.78);
+  --toolbar-bg: rgba(255, 255, 255, 0.82);
+  --selection-inactive: rgba(0, 0, 0, 0.08);
+  --orange: #ff9500;
+  --green: #28a745;
+  --shadow: 0 10px 40px rgba(0, 0, 0, 0.25);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --accent: #0a84ff;
+    --label: rgba(255, 255, 255, 0.88);
+    --label-2: rgba(255, 255, 255, 0.58);
+    --label-3: rgba(255, 255, 255, 0.3);
+    --separator: rgba(255, 255, 255, 0.1);
+    --fill: rgba(255, 255, 255, 0.06);
+    --fill-2: rgba(255, 255, 255, 0.1);
+    --content-bg: #1e1e1e;
+    --list-bg: #232323;
+    --sidebar-bg: rgba(44, 44, 46, 0.78);
+    --toolbar-bg: rgba(30, 30, 30, 0.82);
+    --selection-inactive: rgba(255, 255, 255, 0.1);
+    --orange: #ff9f0a;
+    --green: #32d74b;
+    --shadow: 0 10px 40px rgba(0, 0, 0, 0.6);
+  }
+}
+@media (prefers-contrast: more) {
+  :root { --label-2: var(--label); --separator: rgba(127, 127, 127, 0.6); }
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  font: 13px/1.45 var(--font);
+  color: var(--label);
+  background: var(--content-bg);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 1px; border-radius: 6px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* ---------- three-column split view ---------- */
+.app {
+  display: grid;
+  grid-template-columns: 220px 340px minmax(0, 1fr);
+  height: 100vh;
+}
+.app.sidebar-hidden { grid-template-columns: 0 340px minmax(0, 1fr); }
+.app.sidebar-hidden .sidebar { visibility: hidden; }
+
+/* Sidebar (source list) */
+.sidebar {
+  background: var(--sidebar-bg);
+  -webkit-backdrop-filter: saturate(180%) blur(30px);
+  backdrop-filter: saturate(180%) blur(30px);
+  border-right: 1px solid var(--separator);
+  overflow-y: auto;
+  padding: 10px 10px 20px;
+}
+.sidebar-header {
+  display: flex; align-items: center; justify-content: space-between;
+  height: 32px; padding: 0 4px 0 8px; margin-bottom: 6px;
+}
+.app-title { font-weight: 600; font-size: 13px; color: var(--label-2); }
+.section-title {
+  font-size: 11px; font-weight: 600; color: var(--label-3);
+  margin: 14px 8px 4px; letter-spacing: 0.02em;
+}
+.source-item {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  border: 0; background: none; text-align: left; cursor: default;
+  padding: 4px 8px; height: 28px; border-radius: 6px;
+}
+.source-item:hover { background: var(--fill); }
+.source-item svg { width: 16px; height: 16px; flex: none; color: var(--accent); }
+.source-item .name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.source-item .count { color: var(--label-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.source-item[aria-current="true"] { background: var(--accent); color: var(--accent-text); }
+.source-item[aria-current="true"] svg, .source-item[aria-current="true"] .count { color: var(--accent-text); opacity: 0.9; }
+
+/* Middle column: list */
+.list-pane {
+  background: var(--list-bg);
+  border-right: 1px solid var(--separator);
+  display: flex; flex-direction: column; min-height: 0;
+}
+.toolbar {
+  position: sticky; top: 0; z-index: 2;
+  background: var(--toolbar-bg);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+  border-bottom: 1px solid var(--separator);
+  padding: 10px 12px;
+}
+.toolbar-row { display: flex; align-items: center; gap: 8px; }
+.toolbar h1 { font-size: 15px; font-weight: 700; margin: 0; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.toolbar .sub { color: var(--label-2); font-size: 11px; }
+.search {
+  position: relative; margin-top: 8px;
+}
+.search svg { position: absolute; left: 8px; top: 50%; transform: translateY(-50%); width: 13px; height: 13px; color: var(--label-3); pointer-events: none; }
+.search input {
+  width: 100%; height: 28px; border-radius: 7px; border: 0;
+  background: var(--fill-2); padding: 0 26px 0 27px; outline: none;
+}
+.search input:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 0; }
+.search .clear {
+  position: absolute; right: 5px; top: 50%; transform: translateY(-50%);
+  width: 18px; height: 18px; border-radius: 50%; border: 0; padding: 0;
+  background: var(--label-3); color: var(--content-bg); font-size: 11px; line-height: 18px; display: none;
+}
+.search.has-text .clear { display: block; }
+select.popup {
+  height: 24px; border-radius: 6px; border: 1px solid var(--separator);
+  background: var(--content-bg); padding: 0 6px; font-size: 12px;
+}
+.list { overflow-y: auto; flex: 1; min-height: 0; padding: 6px; outline: none; }
+.row {
+  display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 10px;
+  padding: 9px 10px; border-radius: 8px; cursor: default; position: relative;
+}
+.row + .row::before {
+  content: ""; position: absolute; top: 0; left: 64px; right: 10px; border-top: 1px solid var(--separator);
+}
+.row:hover { background: var(--fill); }
+.row[aria-selected="true"] { background: var(--accent); color: var(--accent-text); }
+.row[aria-selected="true"]::before, .row[aria-selected="true"] + .row::before { border-color: transparent; }
+.list:not(:focus-within) .row[aria-selected="true"] { background: var(--selection-inactive); color: var(--label); }
+.thumb {
+  width: 44px; height: 44px; border-radius: 8px; object-fit: cover; background: var(--fill-2);
+  display: grid; place-items: center; font-weight: 700; font-size: 17px; color: var(--label-2);
+}
+.row-title {
+  font-weight: 600; font-size: 13px; line-height: 1.3;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.row-meta { font-size: 11.5px; color: var(--label-2); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row-stats { display: flex; gap: 10px; font-size: 11px; color: var(--label-3); margin-top: 3px; font-variant-numeric: tabular-nums; }
+.row[aria-selected="true"] .row-meta, .row[aria-selected="true"] .row-stats { color: inherit; opacity: 0.85; }
+.list:not(:focus-within) .row[aria-selected="true"] .row-meta { color: var(--label-2); opacity: 1; }
+.list:not(:focus-within) .row[aria-selected="true"] .row-stats { color: var(--label-3); opacity: 1; }
+.stat { display: inline-flex; align-items: center; gap: 3px; }
+.stat svg { width: 11px; height: 11px; }
+
+/* Detail column */
+.detail-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.detail-toolbar {
+  display: flex; align-items: center; gap: 8px; min-height: 48px;
+  padding: 8px 16px; border-bottom: 1px solid var(--separator);
+  background: var(--toolbar-bg);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+}
+.detail-toolbar .spacer { flex: 1; }
+.btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px;
+  border-radius: 6px; border: 1px solid var(--separator); background: var(--content-bg);
+  font-size: 12px; text-decoration: none; color: var(--label); cursor: default; white-space: nowrap;
+}
+.btn:hover { background: var(--fill); }
+.btn svg { width: 13px; height: 13px; }
+.icon-btn { border: 0; background: none; width: 28px; height: 26px; border-radius: 6px; display: grid; place-items: center; color: var(--label-2); }
+.icon-btn:hover { background: var(--fill); }
+.icon-btn svg { width: 17px; height: 17px; }
+.back { display: none; }
+.detail { overflow-y: auto; flex: 1; min-height: 0; }
+.detail-inner { max-width: 780px; margin: 0 auto; padding: 24px 32px 60px; }
+
+.eyebrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--label-2); font-size: 12px; }
+.eyebrow .sub-name { color: var(--accent); font-weight: 600; }
+.chip { display: inline-block; padding: 1px 8px; border-radius: 10px; background: var(--fill-2); font-size: 11px; font-weight: 500; color: var(--label-2); }
+.chip.warn { background: color-mix(in srgb, var(--orange) 20%, transparent); color: var(--orange); }
+.post-title { font-size: 24px; line-height: 1.2; font-weight: 700; margin: 8px 0 10px; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.post-title.long { font-size: 18px; line-height: 1.3; font-weight: 600; letter-spacing: 0; }
+.byline { color: var(--label-2); font-size: 12.5px; }
+.byline strong { color: var(--label); font-weight: 600; }
+.stats { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 4px; }
+.stat-box {
+  background: var(--fill); border-radius: 10px; padding: 8px 12px; min-width: 96px;
+}
+.stat-box .v { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.stat-box .k { font-size: 11px; color: var(--label-2); }
+.body-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.55; margin: 18px 0; }
+h2.section {
+  font-size: 13px; font-weight: 600; color: var(--label-2);
+  margin: 28px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--separator);
+  display: flex; align-items: center; gap: 10px;
+}
+h2.section .spacer { flex: 1; }
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
+.gallery.single { grid-template-columns: 1fr; }
+.tile {
+  border: 0; padding: 0; background: var(--fill); border-radius: 10px; overflow: hidden; cursor: zoom-in;
+  aspect-ratio: 4 / 3; display: block; width: 100%;
+}
+.gallery.single .tile { aspect-ratio: auto; max-height: 560px; }
+.tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.gallery.single .tile img { object-fit: contain; max-height: 560px; }
+.missing {
+  aspect-ratio: 4 / 3; border-radius: 10px; background: var(--fill); display: grid; place-items: center;
+  text-align: center; padding: 10px; color: var(--label-2); font-size: 12px;
+}
+.link-list { list-style: none; padding: 0; margin: 0; }
+.link-list li { padding: 5px 0; border-bottom: 1px solid var(--separator); overflow-wrap: anywhere; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+/* Comments (outline view) */
+.segmented { display: inline-flex; background: var(--fill-2); border-radius: 7px; padding: 2px; }
+.segmented button {
+  border: 0; background: none; height: 22px; padding: 0 10px; border-radius: 5px; font-size: 12px; font-weight: 500; color: var(--label-2);
+}
+.segmented button[aria-pressed="true"] { background: var(--content-bg); color: var(--label); box-shadow: 0 1px 2px rgba(0,0,0,0.15); }
+.find { position: relative; width: 160px; flex: none; }
+.find input { width: 100%; height: 24px; border-radius: 6px; border: 0; background: var(--fill-2); padding: 0 8px 0 24px; font-size: 12px; }
+.find svg { position: absolute; left: 7px; top: 50%; transform: translateY(-50%); width: 11px; height: 11px; color: var(--label-3); }
+.comment { position: relative; padding: 8px 0 8px calc(var(--d, 0) * 18px); }
+.comment .rail {
+  position: absolute; top: 0; bottom: 0; width: calc(var(--d, 0) * 18px); left: 0;
+  background-image: repeating-linear-gradient(to right, transparent 0 8px, var(--separator) 8px 9px, transparent 9px 18px);
+}
+.comment-head { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--label-2); min-height: 20px; }
+.disclosure {
+  width: 16px; height: 16px; border: 0; background: none; padding: 0; color: var(--label-3);
+  display: grid; place-items: center; flex: none; border-radius: 4px;
+}
+.disclosure svg { width: 10px; height: 10px; transition: transform 0.15s ease; }
+.disclosure[aria-expanded="false"] svg { transform: rotate(-90deg); }
+.disclosure.leaf { visibility: hidden; }
+.comment-author { font-weight: 600; color: var(--label); }
+.badge { font-size: 10px; font-weight: 700; padding: 0 5px; border-radius: 4px; background: var(--accent); color: var(--accent-text); }
+.badge.mod { background: var(--green); }
+.comment-body { white-space: pre-wrap; overflow-wrap: anywhere; margin: 3px 0 0 22px; font-size: 13.5px; line-height: 1.5; }
+.comment-body.deleted { color: var(--label-3); font-style: italic; }
+.collapsed-note { margin-left: 22px; font-size: 12px; color: var(--label-3); }
+.comment-images { display: flex; gap: 8px; margin: 6px 0 0 22px; flex-wrap: wrap; }
+.comment-images .tile { width: 120px; }
+mark { background: color-mix(in srgb, #ffd60a 55%, transparent); color: inherit; border-radius: 2px; }
+
+/* Empty states */
+.empty {
+  height: 100%; display: grid; place-items: center; text-align: center; color: var(--label-2); padding: 30px;
+}
+.empty h3 { font-size: 17px; font-weight: 600; color: var(--label); margin: 10px 0 4px; }
+.empty p { margin: 0; max-width: 320px; }
+.empty svg { width: 44px; height: 44px; color: var(--label-3); }
+
+/* Lightbox (sheet) */
+.lightbox {
+  position: fixed; inset: 0; z-index: 10; display: none;
+  background: rgba(0, 0, 0, 0.72); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  align-items: center; justify-content: center;
+}
+.lightbox.open { display: flex; }
+.lightbox img { max-width: 92vw; max-height: 86vh; border-radius: 10px; box-shadow: var(--shadow); }
+.lightbox .lb-bar { position: absolute; top: 14px; right: 16px; display: flex; gap: 8px; }
+.lightbox .lb-btn {
+  height: 30px; min-width: 30px; padding: 0 10px; border-radius: 15px; border: 0;
+  background: rgba(255,255,255,0.18); color: #fff; font-size: 13px;
+}
+.lightbox .lb-count { position: absolute; bottom: 16px; color: rgba(255,255,255,0.8); font-size: 12px; }
+.lightbox .nav { position: absolute; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; border-radius: 20px; font-size: 20px; }
+.lightbox .prev { left: 18px; } .lightbox .next { right: 18px; }
+
+/* Adapt to narrower windows: hide sidebar, then stack list and detail */
+@media (max-width: 1000px) {
+  .app, .app.sidebar-hidden { grid-template-columns: 0 300px minmax(0, 1fr); }
+  .app .sidebar { visibility: hidden; }
+  .app.sidebar-shown { grid-template-columns: 200px 300px minmax(0, 1fr); }
+  .app.sidebar-shown .sidebar { visibility: visible; }
+}
+@media (max-width: 700px) {
+  .app, .app.sidebar-hidden, .app.sidebar-shown { grid-template-columns: 100%; }
+  .sidebar { display: none; }
+  .app.show-detail .list-pane { display: none; }
+  .app:not(.show-detail) .detail-pane { display: none; }
+  .back { display: grid; }
+  .detail-inner { padding: 18px 18px 50px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}
+</style>
+</head>
+<body>
+<!-- Inline symbols (stand-ins for SF Symbols) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-tray" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" d="M2 9.5 3.6 3h8.8L14 9.5V13H2zM2 9.5h3.5l1 1.5h3l1-1.5H14"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M2 6.5h12M5 1.5v3M11 1.5v3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+  <symbol id="i-hash" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6 5.5h4.5M5.5 8h5M5.5 10.5H10" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+  <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.8" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="m10.6 10.6 3.6 3.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+  <symbol id="i-bubble" viewBox="0 0 16 16"><path fill="currentColor" d="M8 2C4.1 2 1 4.5 1 7.6c0 1.7.9 3.2 2.4 4.2L2.8 14l2.7-1.3c.8.2 1.6.4 2.5.4 3.9 0 7-2.5 7-5.6S11.9 2 8 2z"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 16 16"><path fill="currentColor" d="M8 1.5 14 8.5H10V14.5H6V8.5H2z"/></symbol>
+  <symbol id="i-photo" viewBox="0 0 16 16"><rect x="1.5" y="3" width="13" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="5.5" cy="6.5" r="1.3" fill="currentColor"/><path d="m3 12 3.5-3.5 2.5 2.5 2-2 3 3" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
+  <symbol id="i-sidebar" viewBox="0 0 18 16"><rect x="1" y="2" width="16" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6.5 2v12" stroke="currentColor" stroke-width="1.4"/><path d="M2.8 5h2M2.8 7.5h2M2.8 10h2" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 10 10"><path d="m1.5 3 3.5 4 3.5-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-back" viewBox="0 0 16 16"><path d="M10 2.5 4.5 8l5.5 5.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-safari" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path fill="currentColor" d="m10.8 5.2-1.6 4-4 1.6 1.6-4z"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 16 16"><path d="M4 1.5h5l3.5 3.5v9.5h-8.5z M9 1.5V5h3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></symbol>
+  <symbol id="i-empty" viewBox="0 0 48 48"><rect x="6" y="10" width="36" height="28" rx="5" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M6 27h10l2.5 4h11L32 27h10" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/></symbol>
+</svg>
+
+<div class="app" id="app">
+  <nav class="sidebar" aria-label="Library">
+    <div class="sidebar-header">
+      <span class="app-title">Reddit Library</span>
+    </div>
+    <div id="sources"></div>
+  </nav>
+
+  <section class="list-pane" aria-label="Posts">
+    <div class="toolbar">
+      <div class="toolbar-row">
+        <button class="icon-btn" id="toggleSidebar" title="Show or hide the sidebar" aria-label="Toggle sidebar"><svg><use href="#i-sidebar"/></svg></button>
+        <div style="flex:1;min-width:0">
+          <h1 id="listTitle">All Posts</h1>
+          <div class="sub" id="listSub"></div>
+        </div>
+        <label class="sr-only" for="sort">Sort posts</label>
+        <select class="popup" id="sort" title="Sort posts">
+          <option value="processed">Date Processed</option>
+          <option value="posted">Date Posted</option>
+          <option value="comments">Most Comments</option>
+          <option value="score">Highest Score</option>
+        </select>
+      </div>
+      <div class="search" id="searchBox">
+        <svg aria-hidden="true"><use href="#i-search"/></svg>
+        <label class="sr-only" for="search">Search posts</label>
+        <input id="search" type="search" placeholder="Search" autocomplete="off" spellcheck="false">
+        <button class="clear" id="clearSearch" aria-label="Clear search">✕</button>
+      </div>
+    </div>
+    <div class="list" id="list" role="listbox" aria-label="Posts" tabindex="0"></div>
+  </section>
+
+  <main class="detail-pane" aria-label="Post">
+    <div class="detail-toolbar" id="detailToolbar">
+      <button class="icon-btn back" id="back" aria-label="Back to posts"><svg><use href="#i-back"/></svg></button>
+      <div class="spacer"></div>
+      <a class="btn" id="openReddit" target="_blank" rel="noopener noreferrer" hidden><svg><use href="#i-safari"/></svg>Open on Reddit</a>
+      <a class="btn" id="openJson" target="_blank" rel="noopener" hidden><svg><use href="#i-doc"/></svg>View JSON</a>
+    </div>
+    <div class="detail" id="detail"></div>
+  </main>
+</div>
+
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Image viewer">
+  <div class="lb-bar">
+    <a class="lb-btn" id="lbOpen" target="_blank" rel="noopener" style="display:grid;place-items:center;text-decoration:none">Open Original</a>
+    <button class="lb-btn" id="lbClose" aria-label="Close">Done</button>
+  </div>
+  <button class="lb-btn nav prev" id="lbPrev" aria-label="Previous image">‹</button>
+  <img id="lbImg" alt="">
+  <button class="lb-btn nav next" id="lbNext" aria-label="Next image">›</button>
+  <div class="lb-count" id="lbCount"></div>
+</div>
+
+<script>
+"use strict";
+// ---------- tiny DOM helper: text is always set as text, never as HTML ----------
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k === "style") el.style.cssText = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat()) {
+    if (kid == null || kid === false) continue;
+    el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  }
+  return el;
+}
+function icon(id) {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  s.setAttribute("aria-hidden", "true");
+  const u = document.createElementNS("http://www.w3.org/2000/svg", "use");
+  u.setAttribute("href", "#" + id);
+  s.append(u);
+  return s;
+}
+const $ = (id) => document.getElementById(id);
+const fileUrl = (rel) => "/files/" + rel.split("/").map(encodeURIComponent).join("/");
+const safeHref = (u) => (/^https?:\/\//i.test(u || "") ? u : null);
+
+// ---------- formatting ----------
+const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+function relTime(iso) {
+  if (!iso) return "";
+  const secs = (new Date(iso) - Date.now()) / 1000;
+  const units = [["year", 31536000], ["month", 2592000], ["week", 604800], ["day", 86400], ["hour", 3600], ["minute", 60]];
+  for (const [u, s] of units) if (Math.abs(secs) >= s) return rtf.format(Math.round(secs / s), u);
+  return "just now";
+}
+const absTime = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "");
+function folderLabel(f) {
+  if (!f) return "Unsorted";
+  const d = new Date(f + "T00:00:00");
+  if (isNaN(d)) return f;
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const diff = Math.round((today - d) / 86400000);
+  if (diff === 0) return "Today";
+  if (diff === 1) return "Yesterday";
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: d.getFullYear() === today.getFullYear() ? undefined : "numeric" });
+}
+const num = (n) => (n == null ? "–" : Intl.NumberFormat(undefined, { notation: n >= 10000 ? "compact" : "standard" }).format(n));
+
+// ---------- state ----------
+const state = {
+  posts: [],
+  source: { kind: "all" },   // all | folder | sub
+  query: "",
+  sort: "processed",
+  selected: null,            // path of the selected post
+  detail: null,              // loaded JSON of the selected post
+  commentSort: "thread",
+  commentQuery: "",
+  collapsed: new Set(),
+  sidebarHidden: false,
+};
+
+// ---------- data ----------
+async function loadPosts() {
+  try {
+    const r = await fetch("/api/posts");
+    const posts = await r.json();
+    const changed = JSON.stringify(posts) !== JSON.stringify(state.posts);
+    state.posts = posts;
+    if (changed) { renderSources(); renderList(); }
+  } catch (e) {
+    $("listSub").textContent = "Cannot reach the server — is reddit-extract --serve still running?";
+  }
+}
+
+function visiblePosts() {
+  let ps = state.posts.slice();
+  const s = state.source;
+  if (s.kind === "folder") ps = ps.filter((p) => p.folder === s.value);
+  if (s.kind === "sub") ps = ps.filter((p) => (p.subreddit || "") === s.value);
+  const q = state.query.trim().toLowerCase();
+  if (q) ps = ps.filter((p) => [p.title, p.subreddit, p.author, p.flair].some((x) => (x || "").toLowerCase().includes(q)));
+  const by = {
+    processed: (a, b) => (b.fetched_at || b.folder || "").localeCompare(a.fetched_at || a.folder || ""),
+    posted: (a, b) => (b.created_utc || "").localeCompare(a.created_utc || ""),
+    comments: (a, b) => (b.num_comments || 0) - (a.num_comments || 0),
+    score: (a, b) => (b.score || 0) - (a.score || 0),
+  }[state.sort];
+  return ps.sort(by);
+}
+
+// ---------- sidebar ----------
+function renderSources() {
+  const root = $("sources");
+  root.replaceChildren();
+  const count = (f) => state.posts.filter(f).length;
+  const item = (src, glyph, name, n) => {
+    const cur = state.source.kind === src.kind && state.source.value === src.value;
+    return h("button", {
+      class: "source-item", "aria-current": cur ? "true" : "false",
+      onclick: () => { state.source = src; renderSources(); renderList(true); },
+    }, icon(glyph), h("span", { class: "name" }, name), h("span", { class: "count" }, n));
+  };
+  root.append(h("div", { class: "section-title" }, "Library"),
+    item({ kind: "all" }, "i-tray", "All Posts", state.posts.length));
+
+  const folders = [...new Set(state.posts.map((p) => p.folder))].sort().reverse();
+  if (folders.length) {
+    root.append(h("div", { class: "section-title" }, "Processed"));
+    for (const f of folders) root.append(item({ kind: "folder", value: f }, "i-cal", folderLabel(f), count((p) => p.folder === f)));
+  }
+  const subs = [...new Set(state.posts.map((p) => p.subreddit || ""))].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+  if (subs.length) {
+    root.append(h("div", { class: "section-title" }, "Subreddits"));
+    for (const s of subs) root.append(item({ kind: "sub", value: s }, "i-hash", s ? "r/" + s : "Unknown", count((p) => (p.subreddit || "") === s)));
+  }
+}
+
+// ---------- list ----------
+function sourceTitle() {
+  const s = state.source;
+  if (s.kind === "folder") return folderLabel(s.value);
+  if (s.kind === "sub") return s.value ? "r/" + s.value : "Unknown";
+  return "All Posts";
+}
+
+function renderList(resetSelection) {
+  const ps = visiblePosts();
+  $("listTitle").textContent = sourceTitle();
+  $("listSub").textContent = ps.length === 1 ? "1 post" : `${ps.length} posts`;
+  const list = $("list");
+  list.replaceChildren();
+  if (!state.posts.length) {
+    list.append(emptyState("No Posts Yet", "Capture a Reddit post with the browser extension. It appears here once the watcher has processed it."));
+  } else if (!ps.length) {
+    list.append(emptyState(state.query ? `No Results for “${state.query.trim()}”` : "No Posts", state.query ? "Check the spelling or try a different search." : "Nothing in this group."));
+  }
+  for (const p of ps) {
+    const sel = p.path === state.selected;
+    const thumb = p.thumbnail
+      ? h("img", { class: "thumb", src: fileUrl(p.thumbnail), alt: "", loading: "lazy" })
+      : h("div", { class: "thumb", "aria-hidden": "true" }, (p.subreddit || "?").slice(0, 1).toUpperCase());
+    const row = h("div", {
+      class: "row", role: "option", "aria-selected": sel ? "true" : "false", "data-path": p.path,
+      onclick: () => select(p.path),
+    },
+      thumb,
+      h("div", {},
+        h("div", { class: "row-title" }, p.title),
+        h("div", { class: "row-meta" }, [p.subreddit ? "r/" + p.subreddit : null, p.author ? "u/" + p.author : null, relTime(p.created_utc)].filter(Boolean).join(" · ")),
+        h("div", { class: "row-stats" },
+          h("span", { class: "stat", title: "Score" }, icon("i-arrow"), num(p.score)),
+          h("span", { class: "stat", title: `${p.comments_extracted} of ${p.num_comments ?? "?"} comments captured` }, icon("i-bubble"), num(p.comments_extracted)),
+          p.images ? h("span", { class: "stat", title: "Images" }, icon("i-photo"), p.images) : null)));
+    list.append(row);
+  }
+  if (resetSelection || (state.selected && !ps.some((p) => p.path === state.selected))) {
+    if (ps.length && window.innerWidth > 700) select(ps[0].path, { keepFocus: true });
+    else if (!ps.length) { state.selected = null; renderDetail(); }
+  }
+}
+
+function emptyState(title, text) {
+  return h("div", { class: "empty" }, h("div", {}, icon("i-empty"), h("h3", {}, title), h("p", {}, text)));
+}
+
+// ---------- selection & detail ----------
+async function select(path, opts = {}) {
+  state.selected = path;
+  state.collapsed = new Set();
+  state.commentQuery = "";
+  for (const r of document.querySelectorAll(".row")) r.setAttribute("aria-selected", r.dataset.path === path ? "true" : "false");
+  const row = document.querySelector(`.row[data-path="${CSS.escape(path)}"]`);
+  if (row) row.scrollIntoView({ block: "nearest" });
+  history.replaceState(null, "", "#" + encodeURIComponent(path));
+  $("app").classList.add("show-detail");
+  try {
+    const r = await fetch(fileUrl(path));
+    if (!r.ok) throw new Error(r.status);
+    const data = await r.json();
+    if (state.selected !== path) return; // a newer selection won
+    state.detail = data;
+    renderDetail();
+    $("detail").scrollTop = 0;
+  } catch (e) {
+    state.detail = null;
+    $("detail").replaceChildren(emptyState("Cannot Open Post", "The file may have been moved or deleted."));
+  }
+  if (!opts.keepFocus) $("list").focus({ preventScroll: true });
+}
+
+function folderOf(path) { const i = path.lastIndexOf("/"); return i < 0 ? "" : path.slice(0, i); }
+
+function imageItems(images) {
+  const base = folderOf(state.selected);
+  return (images || []).map((im) => ({
+    src: im.local_path ? fileUrl((base ? base + "/" : "") + im.local_path) : null,
+    original: safeHref(im.url),
+    status: im.download_status,
+  }));
+}
+
+function gallery(images, extraClass) {
+  const items = imageItems(images);
+  const g = h("div", { class: "gallery" + (items.length === 1 && !extraClass ? " single" : "") + (extraClass ? " " + extraClass : "") });
+  items.forEach((it, i) => {
+    if (it.src) {
+      g.append(h("button", { class: "tile", "aria-label": `Open image ${i + 1}`, onclick: () => openLightbox(items, i) },
+        h("img", { src: it.src, alt: "", loading: "lazy" })));
+    } else {
+      g.append(h("div", { class: "missing" }, h("div", {}, "Not downloaded", h("br"),
+        it.original ? h("a", { href: it.original, target: "_blank", rel: "noopener noreferrer" }, "Open original") : null)));
+    }
+  });
+  return g;
+}
+
+function renderDetail() {
+  const d = state.detail;
+  const root = $("detail");
+  root.replaceChildren();
+  $("openReddit").hidden = $("openJson").hidden = !d;
+  if (!d) {
+    root.append(emptyState(state.posts.length ? "No Post Selected" : "Nothing Here Yet", state.posts.length ? "Choose a post from the list." : "Captured posts appear here."));
+    return;
+  }
+  const p = d.post;
+  $("openReddit").href = safeHref(p.permalink) || safeHref(d.source && d.source.url) || "#";
+  $("openJson").href = fileUrl(state.selected);
+
+  const inner = h("article", { class: "detail-inner" });
+  inner.append(
+    h("div", { class: "eyebrow" },
+      p.subreddit ? h("span", { class: "sub-name" }, "r/" + p.subreddit) : null,
+      p.flair ? h("span", { class: "chip" }, p.flair) : null,
+      p.post_type ? h("span", { class: "chip" }, p.post_type) : null,
+      p.is_nsfw ? h("span", { class: "chip warn" }, "NSFW") : null,
+      p.is_spoiler ? h("span", { class: "chip warn" }, "Spoiler") : null),
+    h("h1", { class: "post-title" + ((p.title || "").length > 110 ? " long" : "") }, p.title),
+    h("div", { class: "byline" },
+      "Posted by ", h("strong", {}, p.author ? "u/" + p.author : "[deleted]"), " · ",
+      h("time", { datetime: p.created_utc || "", title: absTime(p.created_utc) }, relTime(p.created_utc)),
+      p.edited ? h("span", { title: absTime(p.edited_utc) }, " · edited") : null),
+    h("div", { class: "stats" },
+      statBox(num(p.score), "Score"),
+      p.upvote_ratio != null ? statBox(Math.round(p.upvote_ratio * 100) + "%", "Upvoted") : null,
+      statBox(num(d.comments.length), p.num_comments != null && p.num_comments !== d.comments.length ? `Comments (Reddit shows ${num(p.num_comments)})` : "Comments"),
+      statBox(num(d.stats ? d.stats.images_found : (p.images || []).length), "Images"),
+      statBox(folderLabel(folderOf(state.selected)), "Processed")),
+  );
+  if (p.body_text) inner.append(h("div", { class: "body-text" }, p.body_text));
+  if (p.images && p.images.length) inner.append(gallery(p.images));
+  if (p.link_url && !(p.images || []).some((im) => im.url === p.link_url) && safeHref(p.link_url)) {
+    inner.append(h("p", {}, "Link: ", h("a", { href: p.link_url, target: "_blank", rel: "noopener noreferrer" }, p.link_url)));
+  }
+  if ((p.videos || []).length) {
+    inner.append(h("h2", { class: "section" }, "Videos"),
+      h("ul", { class: "link-list" }, p.videos.filter(safeHref).map((v) => h("li", {}, h("a", { href: v, target: "_blank", rel: "noopener noreferrer" }, v)))));
+  }
+  if ((p.links || []).length) {
+    inner.append(h("h2", { class: "section" }, "Links in Post"),
+      h("ul", { class: "link-list" }, p.links.filter(safeHref).map((v) => h("li", {}, h("a", { href: v, target: "_blank", rel: "noopener noreferrer" }, v)))));
+  }
+  if ((d.warnings || []).length) {
+    inner.append(h("details", { style: "margin-top:16px;color:var(--label-2);font-size:12px" },
+      h("summary", {}, `${d.warnings.length} capture note${d.warnings.length > 1 ? "s" : ""}`),
+      h("ul", {}, d.warnings.map((w) => h("li", {}, w)))));
+  }
+
+  // Comments header with sort and find
+  const findInput = h("input", { type: "search", placeholder: "Find", "aria-label": "Find in comments", value: state.commentQuery });
+  findInput.addEventListener("input", () => { state.commentQuery = findInput.value; renderComments(); });
+  const seg = h("div", { class: "segmented", role: "group", "aria-label": "Sort comments" },
+    [["thread", "Thread"], ["top", "Top"], ["new", "Newest"]].map(([k, label]) =>
+      h("button", { "aria-pressed": state.commentSort === k ? "true" : "false", onclick: () => { state.commentSort = k; renderDetail(); } }, label)));
+  inner.append(h("h2", { class: "section" }, `Comments`, h("span", { class: "spacer" }), seg,
+    h("span", { class: "find" }, icon("i-search"), findInput)));
+  inner.append(h("div", { id: "comments" }));
+  root.append(inner);
+  renderComments();
+}
+
+function statBox(v, k) { return h("div", { class: "stat-box" }, h("div", { class: "v" }, v), h("div", { class: "k" }, k)); }
+
+// Re-flatten the thread: keep each reply under its parent, order siblings by the chosen sort.
+function orderedComments() {
+  const cs = state.detail.comments;
+  if (state.commentSort === "thread") return cs;
+  const kids = new Map();
+  for (const c of cs) { if (!kids.has(c.parent_id)) kids.set(c.parent_id, []); kids.get(c.parent_id).push(c); }
+  const cmp = state.commentSort === "top"
+    ? (a, b) => (b.score || 0) - (a.score || 0)
+    : (a, b) => (b.created_utc || "").localeCompare(a.created_utc || "");
+  const ids = new Set(cs.map((c) => c.id));
+  const roots = cs.filter((c) => !ids.has(c.parent_id));
+  const out = [];
+  const walk = (list) => { for (const c of list.slice().sort(cmp)) { out.push(c); walk(kids.get(c.id) || []); } };
+  walk(roots);
+  return out;
+}
+
+function highlight(text, q) {
+  if (!q) return [text];
+  const parts = [];
+  const lower = text.toLowerCase(), ql = q.toLowerCase();
+  let i = 0, j;
+  while ((j = lower.indexOf(ql, i)) !== -1) {
+    parts.push(text.slice(i, j), h("mark", {}, text.slice(j, j + q.length)));
+    i = j + q.length;
+  }
+  parts.push(text.slice(i));
+  return parts;
+}
+
+function renderComments() {
+  const box = $("comments");
+  if (!box) return;
+  box.replaceChildren();
+  const d = state.detail;
+  const opAuthor = d.post.author;
+  const list = orderedComments();
+  const q = state.commentQuery.trim();
+  if (!list.length) { box.append(h("p", { style: "color:var(--label-2)" }, "No comments were captured.")); return; }
+
+  // descendants count per comment (list is in thread order)
+  const descendants = new Array(list.length).fill(0);
+  for (let i = 0; i < list.length; i++) {
+    let j = i + 1;
+    while (j < list.length && list[j].depth > list[i].depth) j++;
+    descendants[i] = j - i - 1;
+  }
+  let shown = 0;
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i];
+    if (q) {
+      const hay = (c.body_text + " " + (c.author || "")).toLowerCase();
+      if (!hay.includes(q.toLowerCase())) continue;
+    }
+    const collapsed = !q && state.collapsed.has(c.id);
+    const depth = q ? 0 : Math.min(c.depth, 10);
+    const deleted = c.is_deleted && !c.body_text.trim();
+    const isMod = /-mod-bot$|^AutoModerator$/i.test(c.author || "");
+    box.append(h("div", { class: "comment", style: `--d:${depth}`, "data-id": c.id },
+      h("div", { class: "rail", "aria-hidden": "true" }),
+      h("div", { class: "comment-head" },
+        h("button", {
+          class: "disclosure" + (descendants[i] && !q ? "" : " leaf"), "aria-expanded": collapsed ? "false" : "true",
+          "aria-label": collapsed ? "Expand replies" : "Collapse replies",
+          onclick: () => { state.collapsed.has(c.id) ? state.collapsed.delete(c.id) : state.collapsed.add(c.id); renderComments(); },
+        }, icon("i-chev")),
+        h("span", { class: "comment-author" }, c.author ? "u/" + c.author : "[deleted]"),
+        c.is_submitter || (opAuthor && c.author === opAuthor) ? h("span", { class: "badge", title: "Original poster" }, "OP") : null,
+        isMod ? h("span", { class: "badge mod" }, "MOD") : null,
+        c.is_stickied ? h("span", { class: "chip" }, "Pinned") : null,
+        h("span", {}, "·"),
+        h("span", { title: "Score" }, `${num(c.score)} ${c.score === 1 || c.score === -1 ? "point" : "points"}`),
+        h("span", {}, "·"),
+        h("time", { datetime: c.created_utc || "", title: absTime(c.created_utc) }, relTime(c.created_utc)),
+        c.edited ? h("span", { title: absTime(c.edited_utc) }, "· edited") : null),
+      h("div", { class: "comment-body" + (deleted || c.is_deleted && /^\[(deleted|removed)\]$/.test(c.body_text) ? " deleted" : "") },
+        ...(c.body_text ? highlight(c.body_text, q) : ["[no text]"])),
+      (c.images || []).length ? gallery(c.images, "comment-images") : null,
+      collapsed ? h("div", { class: "collapsed-note" }, `${descendants[i]} repl${descendants[i] === 1 ? "y" : "ies"} hidden`) : null));
+    shown++;
+    if (collapsed) i += descendants[i];
+  }
+  if (q && !shown) box.append(h("p", { style: "color:var(--label-2)" }, `No comments contain “${q}”.`));
+}
+
+// ---------- lightbox ----------
+const lb = { items: [], i: 0 };
+function openLightbox(items, i) {
+  lb.items = items.filter((x) => x.src);
+  lb.i = Math.max(0, lb.items.indexOf(items[i]));
+  showLightbox();
+  $("lightbox").classList.add("open");
+  $("lbClose").focus();
+}
+function showLightbox() {
+  const it = lb.items[lb.i];
+  $("lbImg").src = it.src;
+  $("lbOpen").href = it.original || it.src;
+  $("lbCount").textContent = lb.items.length > 1 ? `${lb.i + 1} of ${lb.items.length}` : "";
+  $("lbPrev").style.display = $("lbNext").style.display = lb.items.length > 1 ? "" : "none";
+}
+function closeLightbox() { $("lightbox").classList.remove("open"); $("lbImg").removeAttribute("src"); }
+$("lbClose").onclick = closeLightbox;
+$("lightbox").addEventListener("click", (e) => { if (e.target.id === "lightbox") closeLightbox(); });
+$("lbPrev").onclick = () => { lb.i = (lb.i - 1 + lb.items.length) % lb.items.length; showLightbox(); };
+$("lbNext").onclick = () => { lb.i = (lb.i + 1) % lb.items.length; showLightbox(); };
+
+// ---------- controls ----------
+$("search").addEventListener("input", (e) => {
+  state.query = e.target.value;
+  $("searchBox").classList.toggle("has-text", !!state.query);
+  renderList(true);
+});
+$("clearSearch").onclick = () => { $("search").value = ""; state.query = ""; $("searchBox").classList.remove("has-text"); renderList(true); $("search").focus(); };
+$("sort").addEventListener("change", (e) => { state.sort = e.target.value; renderList(); });
+$("toggleSidebar").onclick = () => {
+  const app = $("app");
+  if (window.innerWidth <= 1000) app.classList.toggle("sidebar-shown");
+  else app.classList.toggle("sidebar-hidden");
+};
+$("back").onclick = () => { $("app").classList.remove("show-detail"); $("list").focus(); };
+
+document.addEventListener("keydown", (e) => {
+  const lbOpen = $("lightbox").classList.contains("open");
+  if (lbOpen) {
+    if (e.key === "Escape") closeLightbox();
+    else if (e.key === "ArrowLeft") $("lbPrev").click();
+    else if (e.key === "ArrowRight") $("lbNext").click();
+    return;
+  }
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
+    e.preventDefault();
+    $("search").focus(); $("search").select();
+    return;
+  }
+  const inField = e.target.matches("input, select, textarea");
+  if (e.key === "Escape" && e.target.id === "search" && state.query) { $("clearSearch").click(); return; }
+  if (inField) return;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    const ps = visiblePosts();
+    if (!ps.length) return;
+    e.preventDefault();
+    let i = ps.findIndex((p) => p.path === state.selected);
+    i = e.key === "ArrowDown" ? Math.min(ps.length - 1, i + 1) : Math.max(0, i - 1);
+    select(ps[i].path);
+  }
+});
+
+// ---------- start ----------
+(async function start() {
+  await loadPosts();
+  renderSources();
+  const fromHash = decodeURIComponent(location.hash.slice(1));
+  if (fromHash && state.posts.some((p) => p.path === fromHash)) { renderList(); select(fromHash, { keepFocus: true }); }
+  else renderList(true);
+  if (!state.posts.length) renderDetail();
+  setInterval(loadPosts, 10000); // pick up new captures from the watcher
+})();
+window.addEventListener("hashchange", () => {
+  const p = decodeURIComponent(location.hash.slice(1));
+  if (p && p !== state.selected && state.posts.some((x) => x.path === p)) select(p, { keepFocus: true });
+});
+</script>
+</body>
+</html>

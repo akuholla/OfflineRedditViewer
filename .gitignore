@@ -1,0 +1,5 @@
+/target
+/output
+/reddit_credentials.json
+.DS_Store
+.claude/settings.local.json
