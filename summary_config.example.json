@@ -1,0 +1,5 @@
+{
+  "_comment": "Copy to summary_config.json (git-ignored). provider: nvidia, gemini, openai-compatible, anthropic, command or none. Put the key in an environment variable (NVIDIA_API_KEY for nvidia, GEMINI_API_KEY for gemini). See README: AI summaries.",
+  "provider": "nvidia",
+  "model": "nvidia/nemotron-3-ultra-550b-a55b"
+}

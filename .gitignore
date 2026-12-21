@@ -3,3 +3,4 @@
 /reddit_credentials.json
 .DS_Store
 .claude/settings.local.json
+/summary_config.json

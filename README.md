@@ -114,12 +114,13 @@ Open http://127.0.0.1:7878. It is a three-column app laid out like Mail, followi
 
 - **Sidebar:** All Posts, posts by processing date, posts by subreddit.
 - **List:** search as you type (⌘F), sort by date processed, date posted, comments or score; ↑/↓ moves between posts.
+- **AI Summary:** an overview, key points and what commenters say, written on request by Claude (see [AI summaries](#ai-summaries)).
 - **Post:** title, stats, body, links, and images (click one for a full-size viewer; ←/→ to move, Esc to close). Buttons open the post on Reddit or show its JSON.
 - **Comments:** threaded, with OP and moderator badges. Collapse a thread with its triangle, re-sort with Thread / Top / Newest, and search inside them with Find.
 
 New captures appear within 10 seconds while it is open. It follows your Mac's light or dark mode and adapts to narrow windows.
 
-It only accepts connections from your own Mac and only serves files inside the output folder. Options: `--port N` (default 7878) and `--output-dir DIR` (default `output`). Stop it with Ctrl-C.
+It only accepts connections from your own Mac and only serves files inside the output folder. The only files it writes are AI summaries and summary requests, and only when you click for one. Options: `--port N` (default 7878) and `--output-dir DIR` (default `output`). Stop it with Ctrl-C.
 
 ## Output
 
@@ -165,6 +166,61 @@ Each JSON file has this shape (abridged):
 ### The template
 
 [template/output.schema.json](template/output.schema.json) is the output template, as a JSON Schema. Every run is checked against it before anything is written, so every file has the same keys in the same order; a value the source does not carry is `null` or `[]`. Print it with `reddit-extract --print-template`. To change it, edit the schema and `src/model.rs` together and bump `schema_version`.
+
+## AI summaries
+
+Every post in the library has an **AI Summary** card under its stats: a short overview, the key points, and what the commenters say. Summaries are written only when you ask, and are saved beside the post as `<post>.summary.json` (format: [template/summary.schema.json](template/summary.schema.json)), so they work offline once written. A ✦ Summary tag in the post list shows which posts have one.
+
+There are three ways to get one. The first two need no API key.
+
+### 1. Ask the Claude desktop app (no key needed)
+
+1. In the library, open a post and click **Ask Claude Desktop** (or, on a queued post, **Queue All Without Summary** to queue every post that has none). The app writes a request file into `output/_summary_requests/`. Each file holds the post, its comments and the exact instructions.
+2. In the Claude desktop app, start a session with this project folder connected and say what the card shows, for example:
+
+   > Summarize the queued Reddit posts: follow the instructions in each .md file in output/_summary_requests/ and write the summary files they ask for.
+
+3. Claude writes `<post>.summary.json` beside each post. The open library picks it up within a few seconds and removes the request file.
+
+### 2. Copy and paste with any Claude chat (no key, no folder access)
+
+Click **Copy Prompt**, paste it into any Claude chat (desktop, web or mobile), copy Claude's answer, click **Paste Reply…** and save. The prompt asks for a small JSON reply; plain text is accepted too and becomes the overview. From a terminal, `reddit-extract --summary-prompt <post.json> | pbcopy` copies the same prompt.
+
+### 3. Call an LLM directly (when you have a key)
+
+With a provider set up, the card gets a **Summarize Now** button, and `reddit-extract --summarize` works from the terminal. Copy `summary_config.example.json` to `summary_config.json` (git-ignored) and set `provider` to one of these:
+
+| Provider | Config | Notes |
+|---|---|---|
+| Claude API | `{ "provider": "anthropic", "model": "claude-opus-5-5", "effort": "medium" }` | Uses `ANTHROPIC_API_KEY` from the environment, or a sign-in made with `ant auth login`. Set `"api_key_env"` to read another variable. Needs a build with the API compiled in (below). |
+| NVIDIA (build.nvidia.com) | `{ "provider": "nvidia", "model": "nvidia/nemotron-3-ultra-550b-a55b" }` | Uses `NVIDIA_API_KEY` from the environment. `model` is the ID shown on the model's page at build.nvidia.com (its "View Code" example); `reddit-extract --summary-models` lists the ones your key can use. Built in; no extra build step. Switch models any time from the **Model** menu on the summary card; the choice is saved to `summary_config.json`. |
+| Google Gemini | `{ "provider": "gemini", "model": "gemini-3.8-flash" }` | Uses `GEMINI_API_KEY` from the environment (get a key at aistudio.google.com). Talks to Gemini's OpenAI-compatible endpoint; built in, no extra build step. The **Model** menu lists the Gemini models your key can use. Thinking is set to `"reasoning_effort": "low"` and `max_tokens` to 16384 by default; change either in the config. |
+| Other OpenAI-style APIs | `{ "provider": "openai-compatible", "base_url": "https://openrouter.ai/api/v1", "model": "...", "api_key_env": "OPENROUTER_API_KEY" }` | Any service with `/v1/chat/completions`: OpenRouter, Groq, a local Ollama (`http://localhost:11434/v1`, no key needed) and others. Key from `OPENAI_API_KEY` unless `api_key_env` names another variable. |
+| Any command | `{ "provider": "command", "command": ["claude", "-p"], "label": "Claude Code" }` | Runs the program, writes the prompt to its stdin and reads the reply from stdout. Works with the Claude Code CLI (`claude -p`), or a script for another LLM. `"timeout_secs"` defaults to 600. |
+| Off | `{ "provider": "none" }` | Only the Claude desktop and copy-paste routes. |
+
+Keep keys out of the config file where you can: put them in your shell profile, for example `echo 'export NVIDIA_API_KEY=nvapi-...' >> ~/.zshrc` (or `GEMINI_API_KEY` for Gemini), open a new terminal, and start `--serve` from it. If you'd rather keep the key in `summary_config.json` (git-ignored), add `"api_key": "nvapi-..."` to it.
+
+With no config file, `ANTHROPIC_API_KEY` alone turns on the Claude API provider. The file can also live at `~/.config/reddit-extract/summary.json`, or be named with `--summary-config FILE`.
+
+The Claude API client is left out of the default build because it needs Rust 1.94.1 or later. To include it:
+
+```bash
+rustup update
+cargo build --release --features anthropic-api
+```
+
+Then start `--serve` from a terminal where the key is set (`export ANTHROPIC_API_KEY=...`), or sign in once with `ant auth login`. The request uses Claude Opus 5.5 at medium effort, with Anthropic's server-side fallback so a request that a safety filter declines is retried on another model.
+
+From the terminal:
+
+```bash
+./target/release/reddit-extract --summarize output/2026-12-21/<post>.json   # one post
+./target/release/reddit-extract --summarize queued                          # posts queued in the library
+./target/release/reddit-extract --summarize missing                         # every post without a summary
+```
+
+A new provider is one Rust type: implement `Provider` in `src/summary/provider.rs` and add its name in `load()`.
 
 ## Other ways to get a post
 
@@ -212,6 +268,10 @@ reddit-extract [OPTIONS] [URL]
 | `--no-expand` | API mode: skip "load more comments" requests. |
 | `--credentials FILE` | API credentials file. |
 | `--print-template` | Print the output template and exit. |
+| `--summarize TARGET` | Write AI summaries with the configured LLM: a post `.json`, `queued` or `missing`. |
+| `--summary-prompt FILE` | Print the summary prompt for a post, to paste into a Claude chat. |
+| `--summary-models` | List the models an OpenAI-style provider (such as `nvidia` or `gemini`) offers to your key. |
+| `--summary-config FILE` | LLM settings for summaries (default `summary_config.json`, then `~/.config/reddit-extract/summary.json`). |
 
 ## Troubleshooting
 
@@ -223,6 +283,9 @@ reddit-extract [OPTIONS] [URL]
 | The badge shows `✗` | The reason is in the notification. Reloading the Reddit page and clicking again often helps. |
 | Captures save somewhere else | The browser is asking where to save, or uses a different downloads folder. Point it at `~/Downloads` and turn off "Ask where to save each file". |
 | `--serve` says the port is in use | Another copy is already running; open http://127.0.0.1:7878, or pick another port with `--port`. |
+| A summary never appears after "Ask Claude Desktop" | Claude needs this project folder connected and must write the file named in the request. The card shows the error if the file it wrote doesn't match the template; ask Claude to fix it, or use Copy Prompt and Paste Reply. |
+| NVIDIA answers 404 or 410 | That model isn't available to your key or was retired. Pick another in the summary card's **Model** menu. |
+| "Summarize Now" is missing | No LLM provider is set up; `--serve` prints which one it found (or why none) when it starts. |
 | Changes to the code have no effect | Rebuild with `cargo build --release`, restart the watcher, and reload the extension in `brave://extensions`. |
 
 ## Project layout
@@ -235,10 +298,12 @@ src/
   text.rs           HTML → plain text, links and images
   fetch.rs          page and image downloads
   serve.rs          local server for the library app
+  summary.rs        AI summaries: prompt, request files, reading replies, saving
+  summary/provider.rs  LLM providers (Claude API, NVIDIA, Gemini and other OpenAI-style APIs, any command)
   model.rs          output types (mirror the template)
 web/index.html      the library app (built into the binary)
 browser-extension/  the Reddit Capture extension
-template/           output.schema.json, the output template
+template/           output.schema.json (the output template), summary.schema.json
 scripts/            install / uninstall the background watcher
 tests/fixtures/     sample pages and captures used by the tests
 ```
@@ -249,7 +314,7 @@ tests/fixtures/     sample pages and captures used by the tests
 cargo test
 ```
 
-The tests cover HTML-to-text conversion, timestamp parsing, URL handling, API and capture parsing (thread order, depth, merging "load more" parts) and the library server's path safety. The HTML page parsers have no automated tests yet; check them by hand with the sample pages:
+The tests cover HTML-to-text conversion, timestamp parsing, URL handling, API and capture parsing (thread order, depth, merging "load more" parts) the library server's path safety, and AI summaries (prompt building, reading replies, the summary template). The HTML page parsers have no automated tests yet; check them by hand with the sample pages:
 
 ```bash
 ./target/release/reddit-extract "https://www.reddit.com/r/testsub/comments/abc123/x/" --html tests/fixtures/shreddit_sample.html --no-images -o /tmp/sample.json

@@ -262,6 +262,41 @@ a:hover { text-decoration: underline; }
 .comment-images .tile { width: 120px; }
 mark { background: color-mix(in srgb, #ffd60a 55%, transparent); color: inherit; border-radius: 2px; }
 
+/* AI summary card */
+.ai-card {
+  margin: 20px 0 6px; border-radius: 12px; padding: 14px 16px 12px;
+  background: color-mix(in srgb, var(--accent) 7%, var(--content-bg));
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.ai-head { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: var(--accent); }
+.ai-head svg { width: 15px; height: 15px; }
+.ai-head .spacer { flex: 1; }
+.ai-overview { font-size: 14px; line-height: 1.55; margin: 8px 0 0; overflow-wrap: anywhere; }
+.ai-card ul { margin: 10px 0 0; padding-left: 20px; }
+.ai-card li { margin: 3px 0; overflow-wrap: anywhere; }
+.ai-sub { font-size: 11px; font-weight: 600; color: var(--label-2); margin: 12px 0 2px; }
+.ai-discussion { margin: 0; overflow-wrap: anywhere; }
+.ai-foot { margin-top: 12px; font-size: 11px; color: var(--label-3); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ai-note { color: var(--label-2); margin: 8px 0 0; }
+.ai-error { color: var(--orange); margin: 8px 0 0; font-size: 12px; overflow-wrap: anywhere; }
+.ai-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.btn.primary { background: var(--accent); color: var(--accent-text); border-color: transparent; }
+.btn.primary:hover { background: color-mix(in srgb, var(--accent) 88%, black); }
+.btn.link { border: 0; background: none; color: var(--accent); padding: 0 4px; }
+.btn.link:hover { background: none; text-decoration: underline; }
+.btn[disabled] { opacity: 0.5; }
+.ai-ask { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: var(--fill); font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; user-select: all; }
+.ai-paste textarea {
+  width: 100%; min-height: 120px; margin-top: 10px; border-radius: 8px; border: 1px solid var(--separator);
+  background: var(--content-bg); color: var(--label); font: 12px/1.45 var(--mono); padding: 8px; resize: vertical;
+}
+.spinner { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--separator); border-top-color: var(--accent); animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.stat.ai { color: var(--accent); }
+.model-pick { display: inline-flex; align-items: center; gap: 6px; font-weight: 400; color: var(--label-2); }
+.model-pick select { max-width: 260px; }
+.row[aria-selected="true"] .stat.ai { color: inherit; }
+
 /* Empty states */
 .empty {
   height: 100%; display: grid; place-items: center; text-align: center; color: var(--label-2); padding: 30px;
@@ -322,6 +357,7 @@ mark { background: color-mix(in srgb, #ffd60a 55%, transparent); color: inherit;
   <symbol id="i-back" viewBox="0 0 16 16"><path d="M10 2.5 4.5 8l5.5 5.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-safari" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path fill="currentColor" d="m10.8 5.2-1.6 4-4 1.6 1.6-4z"/></symbol>
   <symbol id="i-doc" viewBox="0 0 16 16"><path d="M4 1.5h5l3.5 3.5v9.5h-8.5z M9 1.5V5h3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></symbol>
+  <symbol id="i-sparkle" viewBox="0 0 16 16"><path fill="currentColor" d="M6.5 1.5 7.7 5.3 11.5 6.5 7.7 7.7 6.5 11.5 5.3 7.7 1.5 6.5 5.3 5.3zM12.2 9.5l.6 1.9 1.9.6-1.9.6-.6 1.9-.6-1.9-1.9-.6 1.9-.6z"/></symbol>
   <symbol id="i-empty" viewBox="0 0 48 48"><rect x="6" y="10" width="36" height="28" rx="5" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M6 27h10l2.5 4h11L32 27h10" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/></symbol>
 </svg>
 
@@ -445,6 +481,11 @@ const state = {
   commentQuery: "",
   collapsed: new Set(),
   sidebarHidden: false,
+  ai: null,                  // /api/summary answer for the selected post
+  aiPaste: false,            // paste box open
+  aiBusy: false,
+  aiMessage: "",             // short note after an action
+  models: null,              // { models, current, error } from /api/summary/models, fetched once
 };
 
 // ---------- data ----------
@@ -538,7 +579,9 @@ function renderList(resetSelection) {
         h("div", { class: "row-stats" },
           h("span", { class: "stat", title: "Score" }, icon("i-arrow"), num(p.score)),
           h("span", { class: "stat", title: `${p.comments_extracted} of ${p.num_comments ?? "?"} comments captured` }, icon("i-bubble"), num(p.comments_extracted)),
-          p.images ? h("span", { class: "stat", title: "Images" }, icon("i-photo"), p.images) : null)));
+          p.images ? h("span", { class: "stat", title: "Images" }, icon("i-photo"), p.images) : null,
+          p.summary === "ready" ? h("span", { class: "stat ai", title: "Has an AI summary" }, icon("i-sparkle"), "Summary") : null,
+          p.summary === "requested" || p.summary === "generating" ? h("span", { class: "stat", title: "AI summary on its way" }, icon("i-sparkle"), "Queued") : null)));
     list.append(row);
   }
   if (resetSelection || (state.selected && !ps.some((p) => p.path === state.selected))) {
@@ -556,6 +599,7 @@ async function select(path, opts = {}) {
   state.selected = path;
   state.collapsed = new Set();
   state.commentQuery = "";
+  state.ai = null; state.aiPaste = false; state.aiMessage = "";
   for (const r of document.querySelectorAll(".row")) r.setAttribute("aria-selected", r.dataset.path === path ? "true" : "false");
   const row = document.querySelector(`.row[data-path="${CSS.escape(path)}"]`);
   if (row) row.scrollIntoView({ block: "nearest" });
@@ -569,6 +613,7 @@ async function select(path, opts = {}) {
     state.detail = data;
     renderDetail();
     $("detail").scrollTop = 0;
+    loadSummary(path);
   } catch (e) {
     state.detail = null;
     $("detail").replaceChildren(emptyState("Cannot Open Post", "The file may have been moved or deleted."));
@@ -634,6 +679,7 @@ function renderDetail() {
       statBox(num(d.comments.length), p.num_comments != null && p.num_comments !== d.comments.length ? `Comments (Reddit shows ${num(p.num_comments)})` : "Comments"),
       statBox(num(d.stats ? d.stats.images_found : (p.images || []).length), "Images"),
       statBox(folderLabel(folderOf(state.selected)), "Processed")),
+    h("section", { class: "ai-card", id: "aiSummary", "aria-label": "AI summary" }),
   );
   if (p.body_text) inner.append(h("div", { class: "body-text" }, p.body_text));
   if (p.images && p.images.length) inner.append(gallery(p.images));
@@ -665,6 +711,7 @@ function renderDetail() {
   inner.append(h("div", { id: "comments" }));
   root.append(inner);
   renderComments();
+  renderSummary();
 }
 
 function statBox(v, k) { return h("div", { class: "stat-box" }, h("div", { class: "v" }, v), h("div", { class: "k" }, k)); }
@@ -752,6 +799,175 @@ function renderComments() {
     if (collapsed) i += descendants[i];
   }
   if (q && !shown) box.append(h("p", { style: "color:var(--label-2)" }, `No comments contain “${q}”.`));
+}
+
+// ---------- AI summary ----------
+let aiTimer = null;
+async function loadSummary(path) {
+  clearTimeout(aiTimer);
+  try {
+    const r = await fetch("/api/summary?path=" + encodeURIComponent(path));
+    const ai = await r.json();
+    if (state.selected !== path) return;
+    const changed = JSON.stringify(ai) !== JSON.stringify(state.ai);
+    state.ai = ai;
+    if (changed) renderSummary();
+    // Waiting on Claude: check again soon.
+    if (ai.status === "requested" || ai.status === "generating") {
+      aiTimer = setTimeout(() => loadSummary(path), ai.status === "generating" ? 2000 : 4000);
+    }
+    if (changed) { const p = state.posts.find((x) => x.path === path); if (p && p.summary !== ai.status) { p.summary = ai.status; renderListRowsOnly(); } }
+  } catch (e) {
+    if (state.selected === path) aiTimer = setTimeout(() => loadSummary(path), 8000);
+  }
+}
+function renderListRowsOnly() { const keep = $("list").scrollTop; renderList(); $("list").scrollTop = keep; }
+
+async function aiPost(action, body) {
+  const r = await fetch("/api/summary/" + action, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  const out = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(out.error || "Request failed (" + r.status + ")");
+  return out;
+}
+
+async function aiAction(fn) {
+  const path = state.selected;
+  state.aiBusy = true; renderSummary();
+  try { state.aiMessage = (await fn(path)) || ""; }
+  catch (e) { state.aiMessage = "⚠︎ " + e.message; }
+  state.aiBusy = false;
+  if (state.selected === path) { renderSummary(); loadSummary(path); }
+  loadPosts();
+}
+
+const askClaudeText = (ai) =>
+  `Summarize the queued Reddit posts: follow the instructions in each .md file in ${ai.output_folder || "output"}/_summary_requests/ and write the summary files they ask for.`;
+
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; }
+  catch (e) { return false; }
+}
+
+async function copyPrompt() {
+  const r = await fetch("/api/summary/prompt?path=" + encodeURIComponent(state.selected));
+  if (!r.ok) throw new Error("Could not build the prompt");
+  const text = await r.text();
+  if (await copyText(text)) return "Prompt copied. Paste it into a Claude chat, then use “Paste Reply” with Claude’s answer.";
+  throw new Error("Could not reach the clipboard. Use View Prompt and copy it by hand.");
+}
+
+function aiButtons(ai, { regenerate, queued } = {}) {
+  const busy = state.aiBusy;
+  const b = (label, cls, onclick, title) => h("button", { class: "btn " + (cls || ""), disabled: busy, title, onclick }, label);
+  const btns = [];
+  if (ai.provider) {
+    btns.push(b(regenerate ? "Regenerate" : "Summarize Now", queued ? "" : "primary",
+      () => aiAction(async (p) => { await aiPost("generate", { path: p }); return ""; }),
+      "Generate with " + ai.provider));
+  }
+  if (!queued) btns.push(b(regenerate ? "Ask Claude Again" : "Ask Claude Desktop", ai.provider ? "" : "primary",
+    () => aiAction(async (p) => { await aiPost("request", { path: p }); return ""; }),
+    "Queue this post for the Claude desktop app"));
+  btns.push(b("Copy Prompt", "", () => aiAction(() => copyPrompt()), "Copy a prompt to paste into any Claude chat"));
+  btns.push(b("Paste Reply…", "", () => { state.aiPaste = !state.aiPaste; renderSummary(); }, "Paste Claude’s answer to the prompt"));
+  return h("div", { class: "ai-actions" }, btns);
+}
+
+function pasteBox() {
+  const ta = h("textarea", { "aria-label": "Claude’s reply", placeholder: "Paste Claude’s reply here (the JSON it wrote, or plain text)", spellcheck: "false" });
+  const save = h("button", { class: "btn primary", onclick: () => {
+    const text = ta.value;
+    if (!text.trim()) { ta.focus(); return; }
+    aiAction(async (p) => { await aiPost("paste", { path: p, text }); state.aiPaste = false; return "Summary saved."; });
+  } }, "Save Summary");
+  const cancel = h("button", { class: "btn", onclick: () => { state.aiPaste = false; renderSummary(); } }, "Cancel");
+  setTimeout(() => ta.focus(), 0);
+  return h("div", { class: "ai-paste" }, ta, h("div", { class: "ai-actions" }, save, cancel));
+}
+
+// The provider's chat models, fetched once; "Refresh list" fetches again.
+async function loadModels(force) {
+  if (state.models && !force) return;
+  state.models = { loading: true };
+  try { state.models = await (await fetch("/api/summary/models")).json(); }
+  catch (e) { state.models = { error: "Cannot reach the server" }; }
+  renderSummary();
+}
+
+function modelPicker(ai) {
+  if (!state.models) { loadModels(); }
+  const m = state.models || { loading: true };
+  const current = ai.model || "";
+  const list = (m.models || []).slice();
+  if (current && !list.includes(current)) list.unshift(current);
+  const sel = h("select", { class: "popup", "aria-label": "Model for Summarize Now", disabled: m.loading || state.aiBusy, title: m.error || "Model used by Summarize Now" },
+    m.loading ? h("option", {}, "Loading models…") : list.map((id) => h("option", { value: id, selected: id === current }, id)),
+    !m.loading ? h("option", { value: "__refresh" }, "↻ Refresh list") : null);
+  sel.addEventListener("change", () => {
+    const v = sel.value;
+    if (v === "__refresh") { sel.value = current; loadModels(true); return; }
+    if (v === current) return;
+    aiAction(async () => { await aiPost("model", { model: v }); return `Now using ${v}. It is saved for next time.`; });
+  });
+  return h("label", { class: "model-pick" }, "Model", sel);
+}
+
+function renderSummary() {
+  const box = $("aiSummary");
+  if (!box) return;
+  box.replaceChildren();
+  const ai = state.ai;
+  const head = (...extra) => h("div", { class: "ai-head" }, icon("i-sparkle"), "AI Summary", h("span", { class: "spacer" }),
+    ai && ai.can_switch_model && ai.status !== "generating" ? modelPicker(ai) : null, ...extra);
+  if (!ai) { box.append(head(h("span", { class: "spinner", "aria-label": "Loading" }))); return; }
+  if (ai.error && !ai.status) { box.append(head(), h("p", { class: "ai-error" }, ai.error)); return; }
+
+  const s = ai.summary;
+  if (ai.status === "ready" && s) {
+    const by = { "claude-desktop": "Claude desktop", pasted: "pasted from Claude", "anthropic-api": "Claude API", command: s.model || "command", "openai-compatible": s.model || "an LLM API" }[s.generated_by] || s.generated_by;
+    box.append(head(),
+      h("p", { class: "ai-overview" }, s.overview),
+      s.key_points.length ? h("ul", {}, s.key_points.map((k) => h("li", {}, k))) : null,
+      ...(s.discussion ? [h("div", { class: "ai-sub" }, "What commenters say"), h("p", { class: "ai-discussion" }, s.discussion)] : []),
+      h("div", { class: "ai-foot" },
+        h("span", {}, ["Written by " + by, s.model && !["command", "openai-compatible"].includes(s.generated_by) ? s.model : null,
+          h("time", { datetime: s.generated_at, title: absTime(s.generated_at) }, relTime(s.generated_at))].filter(Boolean).flatMap((x, i) => i ? [" · ", x] : [x])),
+        s.comments_total ? h("span", {}, `· from ${s.comments_included} of ${s.comments_total} comments`) : null,
+        h("span", { class: "spacer", style: "flex:1" }),
+        h("details", {}, h("summary", { style: "cursor:default" }, "Redo"), aiButtons(ai, { regenerate: true }))));
+  } else if (ai.status === "generating") {
+    box.append(head(h("span", { class: "spinner" })), h("p", { class: "ai-note" }, `Writing a summary with ${ai.provider || "the LLM"}…`));
+  } else if (ai.status === "requested") {
+    const ask = askClaudeText(ai);
+    box.append(head(h("span", { class: "spinner", title: "Waiting for Claude" })),
+      h("p", { class: "ai-note" }, "Queued for the Claude desktop app. Open Claude with this project folder connected and ask:"),
+      h("div", { class: "ai-ask" }, ask),
+      h("div", { class: "ai-actions" },
+        h("button", { class: "btn primary", disabled: state.aiBusy, onclick: () => aiAction(async () => (await copyText(ask)) ? "Copied. Paste it into Claude." : "Select the text above and copy it.") }, "Copy Request"),
+        h("button", { class: "btn", disabled: state.aiBusy, onclick: () => aiAction(async () => {
+          const n = (await aiPost("request", { all: true })).queued;
+          return n ? `Queued ${n} post${n === 1 ? "" : "s"} without a summary.` : "Every post already has a summary.";
+        }) }, "Queue All Without Summary"),
+        h("button", { class: "btn link", disabled: state.aiBusy, onclick: () => aiAction(async (p) => { await aiPost("cancel", { path: p }); return ""; }) }, "Cancel")),
+      h("p", { class: "ai-note", style: "font-size:11.5px" }, "The summary appears here on its own once Claude writes it. Or copy the prompt into any Claude chat:"),
+      aiButtons(ai, { queued: true }));
+  } else {
+    if (ai.status === "invalid" || ai.status === "failed") {
+      box.append(head(), h("p", { class: "ai-error" }, (ai.status === "invalid" ? "The summary file could not be read: " : "Summarizing failed: ") + (ai.error || "")));
+    } else {
+      box.append(head(), h("p", { class: "ai-note" }, ai.provider
+        ? `No summary yet. Summarize now with ${ai.provider}, or ask the Claude desktop app.`
+        : "No summary yet. Ask the Claude desktop app to write one, or copy the prompt into any Claude chat and paste the reply back."));
+    }
+    box.append(aiButtons(ai));
+  }
+  if (ai.provider_error && ai.status !== "ready") {
+    box.append(h("p", { class: "ai-error" }, "Summarize Now is off because the LLM setup failed: " + ai.provider_error + ". Fix it, then restart reddit-extract --serve."));
+  }
+  if (state.aiPaste) box.append(pasteBox());
+  if (state.aiMessage) box.append(h("p", { class: "ai-note", role: "status" }, state.aiMessage));
 }
 
 // ---------- lightbox ----------

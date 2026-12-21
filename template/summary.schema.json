@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local/reddit-extract/summary.schema.json",
+  "title": "AI summary of a saved Reddit post",
+  "description": "Stored beside the post as <post file stem>.summary.json. Every string is plain text (no Markdown). Written by the app, by the Claude desktop app from a request file, or pasted in.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "post_id", "post_file", "generated_at", "generated_by", "model", "overview", "key_points", "discussion", "comments_included", "comments_total"],
+  "properties": {
+    "format": { "const": "reddit-extract-summary/1" },
+    "post_id": { "type": "string", "description": "The post's fullname, e.g. t3_abc123" },
+    "post_file": { "type": "string", "description": "File name of the post JSON this summarizes" },
+    "generated_at": { "type": "string", "format": "date-time" },
+    "generated_by": { "type": "string", "description": "claude-desktop, pasted, anthropic-api or command" },
+    "model": { "type": ["string", "null"] },
+    "overview": { "type": "string", "minLength": 1, "description": "2-4 sentences: what the post is about" },
+    "key_points": { "type": "array", "items": { "type": "string" } },
+    "discussion": { "type": ["string", "null"], "description": "What the comments say" },
+    "comments_included": { "type": "integer", "minimum": 0, "description": "Comments given to the model" },
+    "comments_total": { "type": "integer", "minimum": 0, "description": "Comments in the saved post" }
+  }
+}

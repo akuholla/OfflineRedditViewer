@@ -3,6 +3,7 @@ mod fetch;
 mod model;
 mod parse;
 mod serve;
+mod summary;
 mod text;
 
 use std::collections::HashMap;
@@ -23,7 +24,7 @@ const SCHEMA: &str = include_str!("../template/output.schema.json");
 struct Cli {
     /// Reddit post URL, e.g. https://www.reddit.com/r/rust/comments/abc123/title/
     /// (optional with --json: the file names its post)
-    #[arg(required_unless_present_any = ["print_template", "json", "watch", "serve"])]
+    #[arg(required_unless_present_any = ["print_template", "json", "watch", "serve", "summarize", "summary_prompt", "summary_models"])]
     url: Option<String>,
 
     /// Use Reddit's API (needs credentials; see README). This is the default when credentials are found
@@ -78,6 +79,23 @@ struct Cli {
     /// Print the output template (JSON Schema) and exit
     #[arg(long)]
     print_template: bool,
+
+    /// Write AI summaries with the configured LLM provider (see summary_config.example.json).
+    /// TARGET is a post JSON file, `queued` (posts queued in the library app) or `missing` (every post without one)
+    #[arg(long, value_name = "TARGET", conflicts_with_all = ["api", "web", "html", "json", "watch", "serve"])]
+    summarize: Option<String>,
+
+    /// Print the summary prompt for a post JSON file, to paste into any Claude chat
+    #[arg(long, value_name = "FILE", conflicts_with_all = ["api", "web", "html", "json", "watch", "serve", "summarize"])]
+    summary_prompt: Option<PathBuf>,
+
+    /// List the models an OpenAI-compatible provider (such as nvidia) offers to your key, and exit
+    #[arg(long)]
+    summary_models: bool,
+
+    /// LLM provider settings for summaries (default: ./summary_config.json, then ~/.config/reddit-extract/summary.json)
+    #[arg(long, value_name = "FILE")]
+    summary_config: Option<PathBuf>,
 }
 
 /// Where the data came from, ready to be written.
@@ -101,7 +119,28 @@ fn run(cli: Cli) -> Result<()> {
         return Ok(());
     }
     if cli.serve {
-        return serve::serve(&cli.output_dir, cli.port);
+        // A broken config should not stop the library from opening.
+        let (provider, provider_error) = match summary::provider::load(cli.summary_config.as_deref()) {
+            Ok(p) => (p, None),
+            Err(e) => {
+                eprintln!("warning: AI summaries via API are off: {e:#}");
+                (None, Some(format!("{e:#}")))
+            }
+        };
+        return serve::serve(&cli.output_dir, cli.port, provider, provider_error, cli.summary_config.clone());
+    }
+    if cli.summary_models {
+        for m in summary::provider::list_models(cli.summary_config.as_deref())? {
+            println!("{m}");
+        }
+        return Ok(());
+    }
+    if let Some(file) = &cli.summary_prompt {
+        print!("{}", summary::chat_prompt(&summary::load_post(file)?));
+        return Ok(());
+    }
+    if let Some(target) = &cli.summarize {
+        return summarize(target, &cli);
     }
     if let Some(dir) = &cli.watch {
         return watch(&expand_home(dir), &cli);
@@ -337,6 +376,55 @@ fn watch(dir: &Path, cli: &Cli) -> Result<()> {
         }
         std::thread::sleep(Duration::from_secs(2));
     }
+}
+
+/// --summarize: one file, the queued posts, or every post without a summary.
+fn summarize(target: &str, cli: &Cli) -> Result<()> {
+    let provider = summary::provider::load(cli.summary_config.as_deref())?.context(
+        "no LLM provider is set up. Create summary_config.json (see summary_config.example.json) or set ANTHROPIC_API_KEY; \
+         without one, use the Claude desktop app from the library (README: AI summaries)",
+    )?;
+    let posts: Vec<PathBuf> = match target {
+        "queued" | "missing" => {
+            let root = cli.output_dir.canonicalize().with_context(|| format!("cannot open {}", cli.output_dir.display()))?;
+            serve::post_files(&root)
+                .into_iter()
+                .filter(|p| {
+                    let rel = serve::rel_path(&root, p);
+                    if target == "queued" {
+                        summary::request_path(&root, &rel).is_file()
+                    } else {
+                        summary::read(&summary::summary_path(p)).is_err()
+                    }
+                })
+                .collect()
+        }
+        file => vec![PathBuf::from(file)],
+    };
+    if posts.is_empty() {
+        eprintln!("Nothing to summarize.");
+        return Ok(());
+    }
+    eprintln!("Summarizing {} post(s) with {}", posts.len(), provider.label());
+    let mut failed = 0;
+    for p in &posts {
+        match summary::generate(p, provider.as_ref()) {
+            Ok(_) => {
+                eprintln!("Wrote {}", summary::summary_path(p).display());
+                if let Ok(root) = cli.output_dir.canonicalize() {
+                    let _ = std::fs::remove_file(summary::request_path(&root, &serve::rel_path(&root, p)));
+                }
+            }
+            Err(e) => {
+                failed += 1;
+                eprintln!("error: {}: {e:#}", p.display());
+            }
+        }
+    }
+    if failed > 0 {
+        bail!("{failed} of {} summaries failed", posts.len());
+    }
+    Ok(())
 }
 
 fn log(msg: &str) {
