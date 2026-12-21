@@ -1,42 +1,92 @@
 # reddit-extract
 
-CLI that turns a Reddit post page into one JSON file: post (title, author, time, score, flair, body as plain text, links, images, videos) and every comment on the page as a flat list (`parent_id` and `depth` rebuild the tree). Images are downloaded next to the JSON.
+Turn Reddit posts into clean, consistent JSON files you can process further: the post (title, author, time, score, flair, plain-text body, links, images, videos) and every comment with its author, time and score. Images are downloaded alongside. Every file follows the same template, so downstream code can rely on its shape.
 
-## Build
+It comes with a one-click browser extension for capturing posts, a background watcher that processes them automatically, and a local web app for browsing what you have collected.
 
-```bash
-cargo build --release
+## How it fits together
+
+```
+ Brave / Chrome                    Downloads/reddit-captures/            output/2026-12-21/
+┌────────────────────┐  click   ┌──────────────────────────┐  watcher  ┌───────────────────────────────┐
+│ Reddit post page   │ ───────▶ │ <sub>_<id>_<time>.json   │ ────────▶ │ <sub>_<id>_<postdate>.json    │
+│ + Reddit Capture   │          │ (raw capture)            │ (deleted  │ <sub>_<id>_<postdate>_images/ │
+│   extension        │          └──────────────────────────┘  after)   └───────────────┬───────────────┘
+└────────────────────┘                                                                 │
+                                                          reddit-extract --serve ◀─────┘
+                                                          http://127.0.0.1:7878
 ```
 
-## Use
+1. **Capture:** on a Reddit post, click the extension's button. It saves the post and all its comments (including "load more" threads) to `Downloads/reddit-captures/`.
+2. **Process:** the watcher, running in the background, turns each capture into the template JSON, downloads the images, files the result under the date it was processed, and deletes the capture.
+3. **Browse:** `reddit-extract --serve` opens a Mac-style app to read everything in `output/`.
 
-```bash
-./target/release/reddit-extract "https://www.reddit.com/r/<sub>/comments/<id>/<slug>/"
-```
+## Requirements
 
-## One-click capture (Brave / Chrome)
+- macOS. The background watcher uses a macOS launch agent; the CLI is plain Rust but has only been tested on macOS.
+- [Rust](https://rustup.rs) to build (`cargo`)
+- Brave or Chrome for the capture extension
 
-Reddit no longer grants new API access, so the everyday workflow is: open a post in your browser, click one button, and let the CLI turn the saved capture into the template JSON with images.
+## Quick start
 
-**Install the extension (once):**
-1. In Brave open `brave://extensions` (Chrome: `chrome://extensions`).
-2. Turn on **Developer mode** (top right).
-3. Click **Load unpacked** and pick the `browser-extension` folder of this project.
-4. Pin it: puzzle-piece icon in the toolbar > pin "Reddit Capture for reddit-extract".
+From the project folder:
 
-**Capture:** on any post (`/r/<sub>/comments/<id>/...`) click the button. A desktop notification says whether it worked (the badge also shows `✓`, `!` = saved with problems, or `✗` = failed). It fetches the "load more comments" and "continue this thread" parts too, pausing 1 s between requests, up to 150 requests per post. Files go to `Downloads/reddit-captures/`. If Brave asks where to save each file, turn off Settings > Downloads > "Ask where to save each file".
+1. **Build**
 
-**Process captures in the background (once):**
+   ```bash
+   cargo build --release
+   ```
 
-```bash
-scripts/install-watcher.sh
-```
+2. **Install the extension** (once)
+   1. Open `brave://extensions` (Chrome: `chrome://extensions`).
+   2. Turn on **Developer mode** (top right).
+   3. Click **Load unpacked** and choose this project's `browser-extension` folder.
+   4. Pin it: puzzle-piece icon in the toolbar, then the pin next to "Reddit Capture for reddit-extract".
+   5. If the browser asks where to save each download, turn that off in Settings > Downloads.
 
-This starts `reddit-extract --watch` as a macOS launch agent that also starts at every login. Each new capture becomes `output/<processing date YYYY-MM-DD>/<subreddit>_<post id>_<post date YYYYMMDD>.json` plus its `_images` folder, and the capture file is deleted. A capture that cannot be processed moves to `Downloads/reddit-captures/failed/`. Log: `~/Library/Logs/reddit-extract.log`. Pass another output folder as the script's argument if you like. If the log shows "Operation not permitted", allow the program to read Downloads: System Settings > Privacy & Security > Full Disk Access > + > `target/release/reddit-extract`.
+3. **Start the background watcher** (once; it then starts at every login)
 
-### Managing the background watcher
+   ```bash
+   scripts/install-watcher.sh
+   ```
 
-Once installed, the watcher runs on its own and starts at every login; there is nothing to start by hand.
+4. **Capture a post:** open any Reddit post and click the extension's button. A notification confirms it; a few seconds later the result is in `output/<today>/`.
+
+5. **Browse your library**
+
+   ```bash
+   ./target/release/reddit-extract --serve
+   ```
+
+   Then open http://127.0.0.1:7878.
+
+## Capturing posts
+
+Click the button on any post (`reddit.com/r/<sub>/comments/<id>/...`, including old.reddit.com). The extension:
+
+- fetches the post and its comments from Reddit in your own browser session, then also loads the "load more comments" and "continue this thread" parts, pausing 1 second between requests, up to 150 requests per post;
+- saves the result to `Downloads/reddit-captures/<subreddit>_<post id>_<time>.json`;
+- reports the result in a desktop notification and on its toolbar badge:
+
+| Badge | Meaning |
+|---|---|
+| `…` | Working (big threads take a while) |
+| `✓` | Saved |
+| `!` | Saved, but some "load more" parts failed (the reasons are in the file and in the output's `warnings`) |
+| `✗` | Nothing saved; the notification, or hovering over the button, gives the reason |
+| `?` | The current tab is not a Reddit post |
+
+It only acts when you click it, on the tab you are viewing. After changing anything in `browser-extension/`, click the reload arrow on its card in `brave://extensions`.
+
+## The background watcher
+
+`scripts/install-watcher.sh` runs `reddit-extract --watch` as a macOS launch agent: it starts now and at every login, with no terminal needed. For each new file in `Downloads/reddit-captures/` it:
+
+- writes `output/<processing date YYYY-MM-DD>/<subreddit>_<post id>_<post date YYYYMMDD>.json` and downloads the images into the `_images` folder beside it;
+- deletes the capture once its output is written;
+- moves a capture it cannot process to `Downloads/reddit-captures/failed/` and logs why.
+
+To write somewhere other than this project's `output/` folder, pass the folder to the script: `scripts/install-watcher.sh ~/Documents/reddit`.
 
 | Task | Command |
 |---|---|
@@ -54,49 +104,160 @@ To run the watcher in a terminal instead, uninstall the background one first so 
 ./target/release/reddit-extract --watch --output-dir output
 ```
 
-To process one capture by hand: `./target/release/reddit-extract --json <file>`.
-
-## Browse your library
+## Browsing your library
 
 ```bash
 ./target/release/reddit-extract --serve
 ```
 
-Then open http://127.0.0.1:7878. A Mac-style three-column app (following Apple's Human Interface Guidelines) to browse everything in `output/`:
+Open http://127.0.0.1:7878. It is a three-column app laid out like Mail, following Apple's Human Interface Guidelines:
 
 - **Sidebar:** All Posts, posts by processing date, posts by subreddit.
-- **List:** search as you type (⌘F), sort by date processed, date posted, comments or score; ↑/↓ to move between posts.
-- **Post:** title, stats, body, images (click for a full-size viewer; ←/→ and Esc), links, and threaded comments you can collapse, re-sort (Thread / Top / Newest) and search.
-- New captures appear within 10 seconds while it is open. Follows your Mac's light or dark mode.
+- **List:** search as you type (⌘F), sort by date processed, date posted, comments or score; ↑/↓ moves between posts.
+- **Post:** title, stats, body, links, and images (click one for a full-size viewer; ←/→ to move, Esc to close). Buttons open the post on Reddit or show its JSON.
+- **Comments:** threaded, with OP and moderator badges. Collapse a thread with its triangle, re-sort with Thread / Top / Newest, and search inside them with Find.
 
-It listens on your machine only. Options: `--port N` (default 7878), `--output-dir DIR` (default `output`). Stop it with Ctrl-C.
+New captures appear within 10 seconds while it is open. It follows your Mac's light or dark mode and adapts to narrow windows.
 
-## Other sources
+It only accepts connections from your own Mac and only serves files inside the output folder. Options: `--port N` (default 7878) and `--output-dir DIR` (default `output`). Stop it with Ctrl-C.
 
-| Mode | How | Notes |
+## Output
+
+```
+output/
+└── 2026-12-21/                                  ← date the capture was processed
+    ├── stockstobuytoday_1ypy18o_20261221.json   ← <subreddit>_<post id>_<post date>
+    └── stockstobuytoday_1ypy18o_20261221_images/
+        └── 001_post_media.jpg
+```
+
+Each JSON file has this shape (abridged):
+
+```json
+{
+  "schema_version": "1.1",
+  "source":   { "url": "...", "fetched_at": "2026-12-21T17:31:05Z", "fetch_method": "local_file", "page_format": "reddit_api" },
+  "post": {
+    "id": "t3_1ypy18o", "title": "...", "author": "...", "subreddit": "stockstobuytoday",
+    "created_utc": "2026-12-21T04:39:03Z", "score": 144, "upvote_ratio": 0.77, "num_comments": 383,
+    "flair": "Discussion", "body_text": "plain text, no formatting", "links": ["https://..."],
+    "images": [{ "url": "https://i.redd.it/...", "origin": "post_media",
+                 "local_path": "stockstobuytoday_1ypy18o_20261221_images/001_post_media.jpg",
+                 "download_status": "downloaded", "error": null }],
+    "videos": []
+  },
+  "comments": [
+    { "id": "t1_abc", "parent_id": "t3_1ypy18o", "depth": 0, "author": "...", "is_submitter": false,
+      "created_utc": "...", "score": 12, "body_text": "...", "links": [], "images": [] }
+  ],
+  "stats":    { "comments_extracted": 365, "comments_reported": 383, "unexpanded_comment_threads": 0,
+                "images_found": 1, "images_downloaded": 1 },
+  "warnings": []
+}
+```
+
+- **Comments** are one flat list in thread order. `parent_id` (a `t3_…` post id or a `t1_…` comment id) and `depth` rebuild the tree.
+- **Text** is plain: no markdown, HTML or styling. Links found in the text are listed separately in `links`.
+- **Times** are ISO 8601 in UTC.
+- **Images:** `local_path` is relative to the JSON file's folder; `download_status` is `downloaded`, `failed` (with `error`) or `skipped`.
+- **Comment counts:** `comments_reported` is Reddit's own figure. It includes deleted comments and can lag behind, so it rarely matches `comments_extracted` exactly.
+
+### The template
+
+[template/output.schema.json](template/output.schema.json) is the output template, as a JSON Schema. Every run is checked against it before anything is written, so every file has the same keys in the same order; a value the source does not carry is `null` or `[]`. Print it with `reddit-extract --print-template`. To change it, edit the schema and `src/model.rs` together and bump `schema_version`.
+
+## Other ways to get a post
+
+The extension is the everyday route. The CLI also accepts:
+
+| Source | Command | Notes |
 |---|---|---|
-| **API** (default when credentials exist) | `--api` | Every comment, plus `upvote_ratio`. Needs an approved Reddit API app. |
-| Saved JSON | `--json FILE` | An extension capture, or the post URL with `.json` added, saved from the browser. |
-| Saved web page | `--html FILE` | File > Save Page As..., "Webpage, HTML only". Only the comments on the page. |
-| Web page download | `--web` | Reddit usually answers programs with a bot check; the CLI then stops and says so. |
+| Extension capture, one file | `reddit-extract --json <file>` | Same result as the watcher, without deleting the file. |
+| Saved post JSON | `reddit-extract --json <file>` | Open the post URL with `.json?limit=500&raw_json=1` added, and save it. No "load more" threads. |
+| Saved web page | `reddit-extract <url> --html <file>` | File > Save Page As..., "Webpage, HTML only". Only the comments shown on the page; no `upvote_ratio`. |
+| Reddit API | `reddit-extract <url> --api` | Fetches everything, including "load more" threads. Needs an approved API app (below). |
+| Direct download | `reddit-extract <url> --web` | Reddit usually answers programs with a bot check; the CLI then stops and says so. |
 
-### API credentials (one-time setup)
+With no source option, the CLI uses the API if credentials are set up, otherwise a direct download.
+
+### API credentials (optional)
+
+Reddit currently restricts new API apps, so this may not be available to you. If it is:
 
 1. Signed in to Reddit, open https://www.reddit.com/prefs/apps and click "create another app".
 2. Choose type **script**, give it any name, and use `http://localhost:8080` as the redirect URI.
-3. Copy `reddit_credentials.example.json` to `reddit_credentials.json` and fill in the client id (the string under the app name), the secret and your username. That file is git-ignored. Environment variables `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`, `REDDIT_USERNAME` work too, and so does `~/.config/reddit-extract/credentials.json` or `--credentials FILE`.
+3. Copy `reddit_credentials.example.json` to `reddit_credentials.json` and fill in the client id (the string under the app name), the secret and your username. That file is git-ignored.
 
-Your Reddit password is never needed: the CLI uses application-only OAuth. Reddit may require approval before new API apps work, and limits free use to roughly 100 requests a minute; the CLI waits when the limit runs low. `--no-expand` skips the extra requests for "load more comments".
+The environment variables `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET` and `REDDIT_USERNAME` work too, as do `~/.config/reddit-extract/credentials.json` and `--credentials FILE`. Your Reddit password is never needed: the CLI uses application-only OAuth. Free use is limited to roughly 100 requests a minute, and the CLI waits when the limit runs low. `--no-expand` skips the extra requests for "load more comments".
 
-Options: `-o FILE` output path, `--output-dir DIR` (default `output`), `--no-images`, `--print-template`.
+## Command reference
 
-Default output: `output/<processing date YYYY-MM-DD>/<subreddit>_<post id>_<post date YYYYMMDD>.json` and images in `<same name>_images/` beside it.
+```
+reddit-extract [OPTIONS] [URL]
+```
 
-## Template
+| Option | What it does |
+|---|---|
+| `URL` | The post's URL. Optional with `--json`, `--watch` and `--serve`. |
+| `--json FILE` | Read an extension capture or a saved post `.json`. |
+| `--html FILE` | Read a saved web page (new or old Reddit). |
+| `--api` | Use the Reddit API (needs credentials). |
+| `--web` | Download the web page directly. |
+| `--watch [DIR]` | Keep running and process every capture saved into DIR (default `~/Downloads/reddit-captures`). |
+| `--serve` | Start the library web app. |
+| `--port N` | Port for `--serve` (default 7878). |
+| `-o, --output FILE` | Write to this exact path instead of the default. |
+| `--output-dir DIR` | Root folder for output (default `output`). |
+| `--no-images` | Record image URLs without downloading them. |
+| `--no-expand` | API mode: skip "load more comments" requests. |
+| `--credentials FILE` | API credentials file. |
+| `--print-template` | Print the output template and exit. |
 
-[template/output.schema.json](template/output.schema.json) is the output template (JSON Schema). Every run is validated against it before the file is written, so every file has the same keys in the same order; missing values are `null` or `[]`. Change the template and `src/model.rs` together, and bump `schema_version`.
+## Troubleshooting
+
+| Problem | What to do |
+|---|---|
+| Clicked the button, but nothing appears in `output/` | Check the notification or the badge. If the capture saved, check the watcher is running and read `~/Library/Logs/reddit-extract.log`. |
+| A capture landed in `reddit-captures/failed/` | The log says why. Fix the cause, move the file back into `reddit-captures/`, and the watcher retries it. |
+| The log says "Operation not permitted" | macOS is blocking access to Downloads. System Settings > Privacy & Security > Full Disk Access > + > `target/release/reddit-extract`, then restart the watcher. |
+| The badge shows `✗` | The reason is in the notification. Reloading the Reddit page and clicking again often helps. |
+| Captures save somewhere else | The browser is asking where to save, or uses a different downloads folder. Point it at `~/Downloads` and turn off "Ask where to save each file". |
+| `--serve` says the port is in use | Another copy is already running; open http://127.0.0.1:7878, or pick another port with `--port`. |
+| Changes to the code have no effect | Rebuild with `cargo build --release`, restart the watcher, and reload the extension in `brave://extensions`. |
+
+## Project layout
+
+```
+src/
+  main.rs           command line, output writing, watch mode
+  api.rs            Reddit API client and the reader for captures / saved .json
+  parse/            HTML parsers: shreddit.rs (www.reddit.com), old.rs (old.reddit.com)
+  text.rs           HTML → plain text, links and images
+  fetch.rs          page and image downloads
+  serve.rs          local server for the library app
+  model.rs          output types (mirror the template)
+web/index.html      the library app (built into the binary)
+browser-extension/  the Reddit Capture extension
+template/           output.schema.json, the output template
+scripts/            install / uninstall the background watcher
+tests/fixtures/     sample pages and captures used by the tests
+```
+
+## Development
+
+```bash
+cargo test
+```
+
+The tests cover HTML-to-text conversion, timestamp parsing, URL handling, API and capture parsing (thread order, depth, merging "load more" parts) and the library server's path safety. The HTML page parsers have no automated tests yet; check them by hand with the sample pages:
+
+```bash
+./target/release/reddit-extract "https://www.reddit.com/r/testsub/comments/abc123/x/" --html tests/fixtures/shreddit_sample.html --no-images -o /tmp/sample.json
+``` After changing `web/index.html` or anything in `src/`, rebuild and restart the watcher.
 
 ## Limits
 
-- HTML and saved-JSON modes capture only the comments present in the file; "load more comments" threads are counted in `stats.unexpanded_comment_threads`. API mode fetches them.
-- `upvote_ratio` comes only from the API; it is null for HTML pages.
+- Captures and saved files hold what Reddit returned at that moment. Deleted and removed comments appear as `[deleted]` / `[removed]` when Reddit still lists them.
+- The extension stops after 150 requests per post. Threads still unloaded after that are counted in `stats.unexpanded_comment_threads`.
+- Saved web pages (`--html`) only hold the comments shown on the page and carry no `upvote_ratio`.
+- Videos are recorded as URLs, not downloaded.
